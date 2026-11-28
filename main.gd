@@ -55,9 +55,6 @@ var units: Array[Unit] = [
 ]
 
 var selected_unit_index = -1
-
-var unit_cell = Vector2i(3,2)
-var unit_selected = false
 var battle_ended:bool = false
 
 @onready var name_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/NameLabel
@@ -86,7 +83,6 @@ func _draw() -> void:
 			draw_selected_unit(cell)
 
 func _ready() -> void:
-	print(grid_distance(Vector2i(3, 2), Vector2i(5, 3)))
 	new_turno_button.pressed.connect(reset_turn)
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
@@ -95,11 +91,31 @@ func _on_revive_button_pressed() -> void:
 	if battle_ended:
 		return
 	
+	if selected_unit_index == -1:
+		print("Selecione uma unidade aliada primeiro!")
+		return
+	
+	if units[selected_unit_index].team != Team.ALLIES:
+		print("Selecione uma unidade aliada para ressuscitar")
+		return
+	
 	current_action_mode = ActionMode.REVIVE
 	print("Modo de Ressurreição ativado")
 
 func _on_attack_button_pressed() -> void:
 	if battle_ended:
+		return
+	
+	if selected_unit_index == -1:
+		print("Selecione uma unidade aliada primeiro!")
+		return
+	
+	if units[selected_unit_index].team != Team.ALLIES:
+		print("Selecione uma unidade aliada atacar!")
+		return
+	
+	if not is_unit_active(selected_unit_index):
+		print("Esta unidade não pode executar ações!")
 		return
 	
 	current_action_mode = ActionMode.ATTACK
@@ -308,7 +324,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						print("Modo de ataque cancelado!")
 					elif selected_unit_index == -1:
 						print("Selecione uma unidade aliada primeiro!")
-					elif  not is_alive(selected_unit_index):
+					elif  not is_unit_active(selected_unit_index):
 						print("Esta unidade não pode executar ações!")
 					elif units[selected_unit_index].has_acted:
 						print("Esta unidade já executou uma ação neste turno!")
@@ -320,6 +336,8 @@ func _unhandled_input(event: InputEvent) -> void:
 						
 						if target.team == attacker.team or target.team == Team.NEUTRAL:
 							print("Selecione uma unidade inimiga!")
+						elif not is_unit_active(clicked_unit_index):
+							print("Esta unidade não pode ser atacada!")
 						elif not can_attack(attacker.cell, target.cell):
 							print("Alvo fora do alcance do ataque!")
 						else:
@@ -331,9 +349,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					if clicked_unit_index == selected_unit_index:
 						current_action_mode = ActionMode.NONE
 						selected_unit_index = -1
-						print("Modo de ressurreição cancelado!")
-					
-					if selected_unit_index == -1:
+						print("Modo de ressurreição cancelado!")					
+					elif selected_unit_index == -1:
 						print("Selecione uma unidade aliada primeiro!")
 					elif not is_unit_active(selected_unit_index):
 						print("Esta unidade não pode executar ações!")
@@ -363,6 +380,8 @@ func _unhandled_input(event: InputEvent) -> void:
 							selected_unit_index = -1
 						elif clicked_unit.team != current_turn_team:
 							print("Esta unidade não pertence à equipe do turno atual")
+						elif not is_unit_active(clicked_unit_index):
+							print("Esta unidade não pode ser selecionada!")
 						elif selected_unit_index == -1:
 							selected_unit_index = clicked_unit_index					
 						else:
@@ -429,6 +448,9 @@ func is_cell_in_movement_range(cell: Vector2i) -> bool:
 		return false
 	
 	if units[selected_unit_index].has_moved:
+		return false
+	
+	if units[selected_unit_index].has_acted:
 		return false
 	
 	var unit_cell: Vector2i = units[selected_unit_index].cell
@@ -500,7 +522,6 @@ func start_turn(team: Team) -> void:
 						"morreu definitivamente!"
 					)
 			
-	
 	update_unit_info()
 	update_turn_info()
 	queue_redraw()
