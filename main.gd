@@ -8,9 +8,8 @@ const TILE_HEIGHT = 32
 
 const MAP_ORIGIN = Vector2(480,75)
 
-const GOBLIN_DAMAGE = 5
-
 const INCAPACITATION_LIMIT = 3
+const COUNTERATTACK_CHANCE = 50
 
 enum Team {
 	ALLIES,
@@ -30,27 +29,45 @@ var current_action_mode:ActionMode = ActionMode.NONE
 var hovered_cell = Vector2i(-1,-1)
 var selected_cell = Vector2i(-1,-1)
 
+var aldric_attributes = {
+	Unit.ATTRIBUTE_STR: 7,
+	Unit.ATTRIBUTE_MAG: 2,
+	Unit.ATTRIBUTE_VIT: 6,
+	Unit.ATTRIBUTE_DEF: 6,
+	Unit.ATTRIBUTE_RES: 3,
+	Unit.ATTRIBUTE_DEX: 6,
+	Unit.ATTRIBUTE_SPD: 5
+}
+var elara_attributes = {
+	Unit.ATTRIBUTE_STR: 2,
+	Unit.ATTRIBUTE_MAG: 8,
+	Unit.ATTRIBUTE_VIT: 3,
+	Unit.ATTRIBUTE_DEF: 5,
+	Unit.ATTRIBUTE_RES: 7,
+	Unit.ATTRIBUTE_DEX: 6,
+	Unit.ATTRIBUTE_SPD: 4
+}
+
 var units: Array[Unit] = [
 	Unit.new(
 		"hero",
 		"Aldric",
 		Team.ALLIES,
 		Vector2i(3,2),
-		20, 20
+		aldric_attributes
 	),
 	Unit.new(
 		"enemy_01",
 		"Goblin",
 		Team.ENEMIES,
-		Vector2i(6,3),
-		12, 20
+		Vector2i(6,3)
 	),
 	Unit.new(
 		"elara",
 		"Elara",
 		Team.ALLIES,
 		Vector2i(2,4),
-		16, 16
+		elara_attributes,
 	)
 ]
 
@@ -86,6 +103,12 @@ func _ready() -> void:
 	new_turno_button.pressed.connect(reset_turn)
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
+	
+	for i in range(10):
+		print(
+			"Contra-ataque ", i + 1,": ",
+			"SIM" if roll_to_counterattack() else "NÂO"
+		)
 
 func _on_revive_button_pressed() -> void:
 	if battle_ended:
@@ -129,8 +152,8 @@ func grid_to_screen(cell: Vector2i) -> Vector2:
 func screen_to_grid(mouse_pos: Vector2) ->Vector2i:
 	var local_pos = mouse_pos - MAP_ORIGIN
 	
-	var u = local_pos.x / (TILE_WIDTH / 2)
-	var v = local_pos.y / (TILE_HEIGHT / 2)
+	var u = local_pos.x / (TILE_WIDTH / 2.0)
+	var v = local_pos.y / (TILE_HEIGHT / 2.0)
 	
 	var grid_x = (u + v) / 2.0
 	var grid_y = (v - u) / 2.0
@@ -625,16 +648,39 @@ func attack(attacker_index:int, target_index: int) -> void:
 	if not is_unit_active(target_index):
 		return
 	
-	target.hp = max(0, target.hp - GOBLIN_DAMAGE)
+	if roll_to_hit(attacker, target):
+		var damage = attacker.calculate_physical_damage(target)
+		var damage_applied = target.take_damage(damage)
+		
+		print(
+			attacker.unit_name,
+			" atacou ",
+			target.unit_name,
+			" causando ",
+			damage_applied,
+			" pontos de dano!"
+		)	
 	
-	print(
-		attacker.unit_name,
-		" atacou ",
-		target.unit_name,
-		" causando ",
-		GOBLIN_DAMAGE,
-		" pontos de dano!"
-	)
+		if target.hp == 0 and not is_incapacitated(target_index):
+			target.is_incapacitated = true
+			target.incapacitation_turns = INCAPACITATION_LIMIT
+			
+			print(target.unit_name, " foi incapacitado! ")
+			print(
+				" Tempo restante para ",
+				target.unit_name,
+				" : ",
+				target.incapacitation_turns,
+				" turnos!"
+			)		
+	else:
+		print(
+			attacker.unit_name,
+			" atacou ",
+			target.unit_name,
+			", mas errou o ataque!"
+		)
+	
 	print(
 		target.unit_name,
 		" possui agora ",
@@ -642,18 +688,6 @@ func attack(attacker_index:int, target_index: int) -> void:
 		" HP."
 	)
 	
-	if target.hp == 0 and not is_incapacitated(target_index):
-		target.is_incapacitated = true
-		target.incapacitation_turns = INCAPACITATION_LIMIT
-		
-		print(target.unit_name, " foi incapacitado! ")
-		print(
-			" Tempo restante para ",
-			target.unit_name,
-			" : ",
-			target.incapacitation_turns,
-			" turnos!"
-		)		
 	update_unit_info(target_index)
 	check_game_over()
 	check_victory()
@@ -677,7 +711,8 @@ func revive_unit(unit_index: int) -> void:
 		return
 	
 	var unit = units[unit_index]
-	unit.hp = ceili(unit.max_hp * 0.5)
+	var healing_amount = ceili(unit.max_hp * 0.5)
+	var recovered_hp = unit.heal(healing_amount)	
 	unit.is_incapacitated = false
 	unit.incapacitation_turns = 0
 	
@@ -685,11 +720,23 @@ func revive_unit(unit_index: int) -> void:
 		unit.unit_name,
 		" retornou com ",
 		unit.hp,
-		" HP."
+		" HP. Recuperou ",
+		recovered_hp,
+		" pontos de vida."
 	)
 	
 	update_unit_info(unit_index)
 	queue_redraw()
+
+func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
+	var hit_chance = attacker.get_hit_chance(defender)
+	var roll = randi_range(1, 100)
+	
+	return roll <= hit_chance
+
+func roll_to_counterattack()-> bool:
+	var roll = randf_range(1, 100)
+	return roll <= COUNTERATTACK_CHANCE
 
 func check_game_over()-> void:
 	var active_allies = 0
