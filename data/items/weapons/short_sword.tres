@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="Weapon" format=3 uid="uid://h06od45hw0av"]
+
+[ext_resource type="Script" uid="uid://b4c3ejalekgtr" path="res://weapon.gd" id="1_jfrs8"]
+
+[resource]
+script = ExtResource("1_jfrs8")
+power = 4
+id = "short_sword"
+item_name = "Espada Curta"
+description = "Uma espada simples de uma mão."
+metadata/_custom_type_script = "uid://b4c3ejalekgtr"

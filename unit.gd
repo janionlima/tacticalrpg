@@ -15,6 +15,8 @@ const ATTRIBUTE_RES = "RES"
 const ATTRIBUTE_DEX = "DEX"
 const ATTRIBUTE_SPD = "SPD"
 
+const FOLLOW_UP_SPD_THRESHOLD = 4
+
 #Atributos primários
 var base_attributes: Dictionary = {
 	ATTRIBUTE_STR: 5,
@@ -153,3 +155,10 @@ func calculate_physical_damage(
 		- target.get_attribute(ATTRIBUTE_DEF)
 	)
 	return maxi(0, raw_damage)
+
+func has_speed_advantage(target: Unit) -> bool:
+	var speed_difference = (
+		get_attribute(ATTRIBUTE_SPD) 
+		- target.get_attribute(ATTRIBUTE_SPD)
+	)
+	return speed_difference >= FOLLOW_UP_SPD_THRESHOLD

@@ -104,11 +104,23 @@ func _ready() -> void:
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	
-	for i in range(10):
-		print(
-			"Contra-ataque ", i + 1,": ",
-			"SIM" if roll_to_counterattack() else "NÂO"
-		)
+	var sword: Weapon = preload("res://data/items/weapons/short_sword.tres")
+	
+	print("Itens cadastrados: ", ItemDatabase.get_item_count())
+	print("Registro: ", ItemDatabase.register_item(sword))
+	print("Itens cadastrados: ", ItemDatabase.get_item_count())
+	print("Espada existe?", ItemDatabase.has_item("short_sword"))
+	print("Item inexistente?", ItemDatabase.has_item("unknown_item"))
+	var recovered_item = ItemDatabase.get_item("short_sword")
+	
+	print("Nome: ", recovered_item.item_name)
+	print("É uma arma? ", recovered_item is Weapon)
+	print("Mesmo objeto: ", recovered_item == sword)
+	print("Registro duplicado: ", ItemDatabase.register_item(sword))
+	var invalid_item = Item.new()
+	print("Registro sem ID: ", ItemDatabase.register_item(invalid_item))
+	print("Registro nulo:", ItemDatabase.register_item(null))
+	print("Total de itens: ", ItemDatabase.get_item_count())
 
 func _on_revive_button_pressed() -> void:
 	if battle_ended:
@@ -277,6 +289,8 @@ func _process(_delta: float) -> void:
 		hovered_cell = cell
 	else:
 		hovered_cell = Vector2i(-1, -1)
+	
+	update_hovered_unit_info()
 	
 	queue_redraw()
 
@@ -505,6 +519,13 @@ func draw_movement_range() -> void:
 					Color(0.2, 0.7, 1.0, 0.65),
 					1.0 )
 
+func update_hovered_unit_info() -> void:
+	for i in range(units.size()):
+		if units[i].cell == hovered_cell:
+			update_unit_info(i)
+			return
+	update_unit_info()
+
 func reset_turn() ->void:
 	if battle_ended:
 		return
@@ -639,55 +660,36 @@ func can_attack(attacker_cell: Vector2i, target_cell: Vector2i) -> bool:
 	return grid_distance(attacker_cell, target_cell) == 1
 	
 func attack(attacker_index:int, target_index: int) -> void:
-	var attacker = units[attacker_index]
-	var target = units[target_index]
-	
 	if not is_unit_active(attacker_index):
 		return
 	
 	if not is_unit_active(target_index):
 		return
+	var  attacker = units[attacker_index]
+	var target = units[target_index]
+	var counterattack_performed: bool = false
 	
-	if roll_to_hit(attacker, target):
-		var damage = attacker.calculate_physical_damage(target)
-		var damage_applied = target.take_damage(damage)
-		
-		print(
-			attacker.unit_name,
-			" atacou ",
-			target.unit_name,
-			" causando ",
-			damage_applied,
-			" pontos de dano!"
-		)	
+	#Ataque inicial	
+	resolve_attack_damage(attacker_index, target_index)
 	
-		if target.hp == 0 and not is_incapacitated(target_index):
-			target.is_incapacitated = true
-			target.incapacitation_turns = INCAPACITATION_LIMIT
-			
-			print(target.unit_name, " foi incapacitado! ")
-			print(
-				" Tempo restante para ",
-				target.unit_name,
-				" : ",
-				target.incapacitation_turns,
-				" turnos!"
-			)		
-	else:
-		print(
-			attacker.unit_name,
-			" atacou ",
-			target.unit_name,
-			", mas errou o ataque!"
-		)
+	#Contra-ataque
+	if is_unit_active(target_index):
+		if grid_distance(attacker.cell, target.cell) == 1:
+			if roll_to_counterattack():
+				counterattack_performed = true
+				print(target.unit_name, " realizou um contra-ataque!")
+				resolve_attack_damage(target_index, attacker_index)
 	
-	print(
-		target.unit_name,
-		" possui agora ",
-		target.hp,
-		" HP."
-	)
+	#Ataque adicional por velocidade
+	if is_unit_active(attacker_index) and is_unit_active(target_index):
+		if attacker.has_speed_advantage(target):
+			print(attacker.unit_name, " realizou um ataque adicional!")
+			resolve_attack_damage(attacker_index, target_index)
+		elif counterattack_performed and target.has_speed_advantage(attacker):
+			print(target.unit_name, " realizou um ataque adicional!")
+			resolve_attack_damage(target_index, attacker_index)
 	
+	#finalização do combate
 	update_unit_info(target_index)
 	check_game_over()
 	check_victory()
@@ -735,8 +737,51 @@ func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
 	return roll <= hit_chance
 
 func roll_to_counterattack()-> bool:
-	var roll = randf_range(1, 100)
+	var roll = randi_range(1, 100)
 	return roll <= COUNTERATTACK_CHANCE
+
+
+func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
+	var attacker = units[attacker_index]
+	var target = units[target_index]
+	
+	if roll_to_hit(attacker, target):
+		var damage = attacker.calculate_physical_damage(target)
+		var damage_applied = target.take_damage(damage)
+		
+		print(
+			attacker.unit_name,
+			" atacou ",
+			target.unit_name,
+			" causando ",
+			damage_applied,
+			" pontos de dano!"
+		)
+		
+		if target.hp == 0 and not is_incapacitated(target_index):
+			target.is_incapacitated = true
+			target.incapacitation_turns = INCAPACITATION_LIMIT
+			
+			print(target.unit_name, " foi incapacitado!")
+			print(
+				"Tempo restante para ",
+				target.unit_name, ": ",
+				target.incapacitation_turns,
+				" turnos!"
+			)
+	else:
+		print(
+			attacker.unit_name,
+			" atacou ",
+			target.unit_name,
+			", mas errou o ataque!"
+		)
+	print(
+		target.unit_name,
+		" possui agora ",
+		target.hp,
+		" HP."
+	)
 
 func check_game_over()-> void:
 	var active_allies = 0
