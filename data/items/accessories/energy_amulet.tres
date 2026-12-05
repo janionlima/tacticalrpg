@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="Accessory" format=3 uid="uid://q6cvmp0p45cb"]
+
+[ext_resource type="Script" uid="uid://c1ltnpu7skero" path="res://accessory.gd" id="1_kw3d5"]
+
+[resource]
+script = ExtResource("1_kw3d5")
+attribute_bonuses = {
+"MAG": 2,
+"VIT": 2
+}
+id = "energy_amulet"
+item_name = "Amuleto de energia"
+description = "Um amuleto encantado que fortalece o corpo e a energia mágica de seu usuário."
+metadata/_custom_type_script = "uid://c1ltnpu7skero"

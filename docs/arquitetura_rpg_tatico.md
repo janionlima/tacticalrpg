@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 30/11/2026
+> **Última consolidação:** 04/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -50,6 +50,15 @@ mais complexos.
 7.  **Preservação do protótipo funcional:** mudanças no sistema de
     atributos e combate não devem quebrar movimentação, turnos, seleção
     e estados de batalha já implementados.
+
+------------------------------------------------------------------------
+
+### 2.1. Acordo de trabalho do tutorial
+
+A leitura dos arquivos orienta a discussão. O trabalho segue com explicação
+das decisões, implementação em pequenas etapas e validação no Godot antes
+de avançar. A edição direta de documentação, scripts e cenas exige
+autorização explícita para o escopo correspondente. Atualizações futuras devem contar com autorização para o escopo correspondente.
 
 ------------------------------------------------------------------------
 
@@ -130,24 +139,20 @@ extends RefCounted
 A classe utiliza `RefCounted`, pois as unidades são objetos de dados
 gerenciados pelo projeto, e não nós independentes da árvore de cenas.
 
-A estrutura atual inclui:
+A unidade mantém identidade, equipe e posição no tabuleiro, sete
+atributos-base individuais, bônus acumulados de progressão, HP e MP atuais,
+máximos derivados e estados de turno e de vida. A equipe é armazenada como
+inteiro porque o enum `Team` está no script principal.
 
--   Identificação: `id`, `unit_name` e `team`.
--   Posição no tabuleiro: `cell`.
--   Recursos: `hp` e `max_hp`.
--   Estado de turno: `has_moved` e `has_acted`.
--   Estado de vida: `is_alive`, `is_incapacitated` e
-    `incapacitation_turns`.
+O construtor recebe identificador, nome, equipe e posição, com atributos
+iniciais e valores atuais de HP e MP opcionais. O histórico de classes, a
+progressão completa e as habilidades aprendidas e equipadas seguem planejados.
 
-A equipe é armazenada como inteiro porque o enum `Team` está atualmente
-declarado no script principal.
+### 3.5. Inspeção por hover
 
-O construtor recebe identificador, nome, equipe, posição, HP inicial e
-HP máximo.
-
-**Decisão futura:** a classe `Unit` continuará representando o
-personagem e seu estado, mas será ampliada para conter atributos,
-progressão, histórico de classes e habilidades aprendidas/equipadas.
+O painel exibe os dados da unidade na célula sob o cursor. Ao sair de uma
+célula com unidade, o painel volta a exibir a unidade selecionada, se houver.
+A inspeção por hover é visual e mantém a seleção e o modo de ação.
 
 ------------------------------------------------------------------------
 
@@ -196,8 +201,7 @@ Regras atuais:
 -   Depois de agir, não pode se movimentar naquele turno.
 -   Depois de agir, não pode executar outra ação principal naquele
     turno.
--   O contra-ataque futuro será uma reação e não consumirá a ação normal
-    do defensor.
+-   O contra-ataque é uma reação e preserva a ação normal do defensor.
 
 ### 4.4. Movimentação
 
@@ -475,7 +479,9 @@ A função `attack()` não deverá concentrar toda a matemática do combate.
 Ela deve orquestrar a sequência, delegando cálculos e verificações a
 funções especializadas.
 
-Funções previstas:
+A implementação atual usa `resolve_attack_damage()` para cada golpe, `roll_to_hit()` e `roll_to_counterattack()` para os testes aleatórios e `has_speed_advantage()` para o limiar de SPD. `Unit` calcula a chance de acerto e o dano físico.
+
+Responsabilidades de referência para a evolução do código:
 
 -   `resolve_strike()`: resolve uma tentativa individual de golpe.
 -   `calculate_hit_chance()`: calcula a chance de acerto.
@@ -506,12 +512,11 @@ Para dano mágico:
 Dano mágico = max(dano mínimo, MAG + poder mágico - RES do alvo)
 ```
 
-Os valores exatos, o dano mínimo e os parâmetros de arma ainda deverão
-ser calibrados. Não foram definidos coeficientes definitivos para dano.
+O protótipo aplica dano físico com mínimo zero. Seu cálculo aceita poder de arma e de classe, ambos com valor padrão zero. O ataque atual usa esses valores padrão. O dano mágico, a integração dos equipamentos e a calibração dos parâmetros seguem planejados.
 
 ### 8.3. Sequência de resolução do combate
 
-A sequência planejada é:
+A sequência do protótipo é:
 
 1.  Validar o ataque: alcance, equipe, estado das unidades e
     disponibilidade da ação.
@@ -535,14 +540,13 @@ automaticamente.
 
 O defensor precisará cumprir as seguintes condições:
 
-1.  Sobreviver ao ataque inicial e continuar ativo.
-2.  Ter uma arma ou habilidade cujo alcance permita atingir o atacante.
+1.  Permanecer ativo após a tentativa de golpe inicial, inclusive se ela errar.
+2.  Estar ao alcance do atacante. O protótipo verifica adjacência (distância Manhattan igual a 1). A integração de armas e habilidades aplicará o alcance da reação.
 3.  Ser aprovado em uma checagem aleatória de contra-ataque.
 
 **Chance provisória de contra-ataque: 50%.**
 
-Nesta primeira versão, a chance será fixa e não dependerá de um atributo
-Sorte, pois esse atributo ainda não existe.
+A chance é fixa no protótipo e independe de Sorte.
 
 O contra-ataque:
 
@@ -551,8 +555,7 @@ O contra-ataque:
 -   Deve respeitar precisão, evasão e cálculo de dano.
 -   Não ocorre se o defensor for incapacitado pelo ataque inicial.
 
-A implementação deverá impedir que unidades mortas ou incapacitadas
-executem ações posteriores na mesma sequência.
+A sequência verifica o estado das unidades entre os golpes.
 
 ### 8.5. Ataques adicionais e Velocidade
 
@@ -569,35 +572,134 @@ quando sua SPD for pelo menos 4 pontos maior
 que a SPD do adversário.
 ```
 
-A regra deverá ser simétrica: aliados e inimigos podem receber ataques
-adicionais.
+O follow-up ocorre após a etapa do contra-ataque e somente enquanto ambas
+as unidades estiverem ativas. A regra vale para aliados e inimigos.
 
-A sequência e a interação entre contra-ataques e ataques adicionais
-deverão ser implementadas com verificações de estado entre os golpes.
-Uma unidade incapacitada não poderá continuar atacando.
+- Quem iniciou o ataque pode dar um golpe adicional se tiver vantagem de
+  SPD de pelo menos 4, independentemente da ocorrência de uma reação.
+- Quem defendeu pode dar um golpe adicional se tiver a mesma vantagem e
+  já tiver realizado um contra-ataque. Um erro no contra-ataque conta como
+  tentativa.
+- Há no máximo um golpe adicional na troca. Cada golpe tem sua própria
+  checagem de acerto.
 
-A Velocidade não altera a ordem dos turnos das equipes.
+Contra-ataque e follow-up compõem o fluxo validado do protótipo registrado
+nesta consolidação. A Velocidade preserva a ordem dos turnos por equipe.
 
 ------------------------------------------------------------------------
 
-## 9. Armas e equipamentos
+## 9. Itens, armas e equipamentos
 
-Armas farão parte do sistema de combate desde a arquitetura inicial, mas
-a implementação virá depois dos atributos e da primeira versão do
-cálculo de dano.
+O catálogo e as operações básicas de equipamento foram implementados e
+validados no console. As permissões por classe, a aplicação dos bônus dos
+acessórios e a integração das armas ao combate seguem planejadas.
 
-Cada arma deverá possuir, no mínimo:
+### 9.1. Espaços e permissões por classe
 
--   Poder de ataque.
--   Alcance mínimo.
--   Alcance máximo.
--   Tipo de dano: físico ou mágico.
+Cada unidade tem um espaço para arma e dois espaços-base para acessórios.
+A armadura integra a classe atual e dispensa um espaço próprio. O combate
+desarmado é permitido. A classe atual define as categorias de armas e de
+acessórios permitidas. Monge e Arqueiro ficam sem acesso a escudos mesmo
+quando desarmados. As demais permissões específicas serão definidas no
+catálogo de classes.
 
-O peso das armas não será considerado na primeira versão.
+### 9.2. Propriedades de armas
 
-As armas poderão influenciar tanto o ataque inicial quanto a
-possibilidade de contra-ataque. O defensor somente poderá contra-atacar
-se o alcance de sua arma permitir atingir o atacante.
+Cada arma define categoria, poder, alcance mínimo e máximo e tipo de dano
+(físico ou mágico). O alcance equipado será considerado no ataque inicial e
+na reação. O poder ofensivo da arma entra separadamente no cálculo de dano.
+
+```gdscript
+var hands_required: int = 1
+var accessory_slots_penalty: int = 0
+```
+
+`hands_required` indica quantas mãos a arma ocupa.
+`accessory_slots_penalty` indica quantos dos dois espaços-base a arma
+indisponibiliza. Os espaços disponíveis são calculados pela penalidade
+configurada. A disponibilidade de mãos é verificada separadamente.
+
+| Configuração ilustrativa | Mãos ocupadas | Penalidade | Espaços disponíveis |
+| --- | ---: | ---: | ---: |
+| Desarmado | 0 | 0 | 2 |
+| Espada curta | 1 | 0 | 2 |
+| Montante | 2 | 1 | 1 |
+| Lança longa | 2 | 1 | 1 |
+| Arco longo | 2 | 1 | 1 |
+| Manoplas | 2 | 0 | 2 |
+
+### 9.3. Escudos
+
+Cada escudo pertence à categoria de acessórios `SHIELD` e ocupa um espaço
+disponível. Equipá-lo exige uma classe que permita escudos e pelo menos uma
+mão livre. O limite é de um escudo por personagem. Uma unidade desarmada de
+classe elegível pode usar escudo. Manoplas preservam os dois espaços para
+acessórios compatíveis, mas ocupam as duas mãos.
+
+### 9.4. Revalidação da configuração
+
+A troca de arma remove primeiro o escudo se a nova arma ocupar as duas
+mãos. Se ainda houver acessórios acima da nova capacidade, remove os
+últimos da lista até caberem. A arma anterior e os acessórios removidos
+voltam ao inventário. Selecionar a arma já equipada retorna sucesso sem
+consumir estoque. Arma inexistente, item de outra categoria de objeto ou
+estoque insuficiente deixam a configuração intacta.
+
+`get_accessories_to_remove()` calcula as remoções sem alterar a unidade
+ou o inventário. A futura interface poderá pedir confirmação apenas
+quando a troca devolver algum acessório ao estoque. A lógica de
+equipamentos executa a regra independentemente da interface.
+
+Acessórios comuns podem ser repetidos se houver estoque e espaços
+disponíveis. Cada exemplar pode ser devolvido individualmente. Uma mudança
+de classe deverá revalidar as categorias equipadas e devolver ao estoque
+os itens incompatíveis. Peso, durabilidade e regras de troca de equipamento
+em batalha permanecem fora da implementação básica.
+
+### 9.5. Modificadores de acessórios
+
+Cada acessório define um dicionário `attribute_bonuses`, com zero para
+atributos ausentes. A próxima etapa do tutorial é somar dinamicamente os
+modificadores dos acessórios equipados ao atributo-base e ao bônus
+permanente de progressão. Exemplares repetidos somam seus bônus e valores
+negativos também entram no cálculo. O poder da arma continua separado do
+atributo efetivo. A política de ajuste de HP e MP atuais quando os máximos
+mudam continua pendente.
+
+## 9A. Inventário coletivo e Suprimentos
+
+### 9A.1. Inventário do grupo
+
+O grupo mantém um inventário compartilhado (`Inventory`) para armas,
+acessórios, consumíveis e eventuais itens de missão. Itens obtidos entram
+no estoque coletivo. Equipar retira uma unidade do estoque disponível.
+Desequipar devolve essa unidade. A estrutura `Inventory` já controla
+quantidades por ID de item, rejeita entradas inválidas e remove a entrada
+quando o saldo chega a zero. O protótipo usa essa estrutura nos testes de
+equipamentos. A integração com o estoque compartilhado da campanha e com
+recompensas ainda precisa ser feita.
+
+### 9A.2. Suprimentos de batalha
+
+Antes da batalha, o jogador transfere do inventário geral uma quantidade
+limitada de consumíveis para os **Suprimentos** (`Supplies`). Durante o
+combate, todas as unidades aliadas elegíveis acessam essa mesma reserva.
+Ao encerrar a batalha, os consumíveis restantes retornam ao inventário
+geral. O limite de capacidade será calibrado. O valor 8 usado na simulação
+era ilustrativo.
+
+### 9A.3. Uso de consumíveis
+
+A unidade pode se movimentar antes de usar um consumível. Usá-lo com sucesso
+consome sua ação principal e uma unidade do estoque compartilhado.
+O consumível define alcance, alvos válidos, efeito e eventuais restrições
+por classe. O uso de item segue um fluxo próprio, sem contra-ataque nem
+follow-up por SPD.
+
+Por exemplo, Aldric pode usar um cristal de ressurreição para recuperar
+Elara incapacitada se o cristal estiver nos Suprimentos e o alcance e os
+demais requisitos forem atendidos. Habilidades de cura da clériga continuam
+usando MP. A aplicação dos consumíveis ainda precisa ser implementada.
 
 ------------------------------------------------------------------------
 
@@ -699,6 +801,7 @@ Responsabilidades previstas:
 -   Nível global e experiência.
 -   Histórico e níveis de classe.
 -   Habilidades aprendidas e equipadas.
+-   Arma e acessórios equipados.
 
 ### `UnitClass.gd`
 
@@ -708,7 +811,9 @@ Responsabilidades previstas:
 
 -   Nome e identificação da classe.
 -   Movimento.
--   Alcance mínimo e máximo de ataque.
+-   Alcance mínimo e máximo de ataque nas definições de classe previstas, com a integração de alcance das armas ao combate.
+-   Categorias permitidas de armas e acessórios.
+-   Armadura integrada à classe.
 -   Tabela de progressão.
 -   Benefícios por nível.
 -   Habilidades desbloqueadas e aprendidas por nível.
@@ -734,11 +839,27 @@ Catálogo de definições de classes.
 
 Catálogo de definições de habilidades.
 
-### Estrutura futura de armas
+### Estrutura de itens
 
-O projeto também precisará de uma definição de arma, separada da unidade
-e da classe, com poder, alcance e tipo de dano. O nome e a organização
-exatos do script ainda serão definidos quando iniciarmos essa etapa.
+| Script | Responsabilidade |
+| --- | --- |
+| `item.gd` | Definição comum de itens. |
+| `weapon.gd` | Categoria, poder, alcance, tipo de dano, mãos e penalidade de espaços. |
+| `accessory.gd` | Categoria e modificadores de atributos, incluindo escudos. |
+| `Consumable.gd` | Definição planejada de alcance, alvos, efeito e condições de uso. |
+| `itemDatabase.gd` | Catálogo de definições de itens. |
+| `inventory.gd` | Controle do estoque e das quantidades disponíveis. |
+
+`Item` é um `Resource` com ID, nome e descrição. `Weapon` e
+`Accessory` herdam de `Item`. O autoload `ItemDatabase` carrega
+recursivamente as definições `.tres` de `res://data/items/` e registra
+cada uma sob um ID único. O catálogo guarda definições. Cada instância
+de `Inventory` guarda as quantidades disponíveis, e a unidade mantém
+referências às definições que estão equipadas.
+
+Os Suprimentos podem reutilizar `inventory.gd` em uma instância configurada
+para aceitar somente consumíveis até o limite de capacidade. A implementação
+poderá validar a lógica de estoque, equipamentos e uso antes das telas.
 
 ------------------------------------------------------------------------
 
@@ -774,49 +895,27 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 
 ## 13. Plano de implementação
 
-A implementação será conduzida em etapas pequenas, testadas
-individualmente.
+### 13.1. Etapas concluídas no protótipo
 
-### Etapa 1 --- Atributos e recursos
+- Atributos-base, estrutura de bônus acumulados e HP e MP derivados.
+- Precisão, evasão, chance de acerto e primeiro cálculo de dano físico.
+- Contra-ataque, follow-up por SPD e verificações de estado entre golpes.
+- Inspeção por hover no painel de unidade.
+- Recursos de itens, armas e acessórios, carregamento do catálogo e controle de quantidades.
+- Equipar, desequipar e trocar armas e acessórios, com devolução ao inventário e validação de mãos, espaços e escudos.
 
--   Ampliar `Unit.gd` com os sete atributos-base.
--   Adicionar a estrutura de bônus de progressão.
--   Implementar o cálculo dos atributos efetivos.
--   Implementar HP e MP máximos derivados.
--   Adaptar a interface de informações da unidade.
--   Testar os valores de Aldric e Elara.
+### 13.2. Próximas etapas propostas
 
-### Etapa 2 --- Precisão, evasão e dano
+1. Aplicar e validar os modificadores de acessórios no cálculo de atributos.
+2. Integrar poder, alcance e tipo de dano das armas ao combate, incluindo dano mágico e alcance de reação.
+3. Introduzir permissões por classe e testar a revalidação na evolução de classe. Retomar níveis, histórico e habilidades.
+4. Integrar o inventário coletivo ao fluxo do grupo.
+5. Criar `Consumable.gd` e implementar preparação, uso e devolução dos Suprimentos.
+6. Construir a interface de gerenciamento de equipamentos, preparação dos Suprimentos e uso de itens em batalha.
 
--   Implementar funções independentes para precisão e evasão.
--   Implementar chance de acerto com limites de 5% e 95%.
--   Separar cálculo de dano físico e mágico.
--   Substituir o dano fixo atual.
--   Testar ataques e erros.
-
-### Etapa 3 --- Contra-ataque e ataques adicionais
-
--   Implementar a checagem de contra-ataque de 50%.
--   Verificar alcance e sobrevivência do defensor.
--   Implementar ataques adicionais por diferença de SPD igual ou
-    superior a 4.
--   Testar a sequência de golpes e estados.
-
-### Etapa 4 --- Armas
-
--   Criar a estrutura de dados das armas.
--   Definir poder, alcance e tipo de dano.
--   Integrar armas ao ataque e ao contra-ataque.
-
-### Etapa 5 --- Preparação para progressão
-
--   Integrar bônus acumulados de atributos.
--   Preparar nível global e níveis de classe.
--   Estruturar o histórico de classes.
--   Preparar a integração futura das habilidades.
-
-A implementação deverá preservar o sistema atual de movimentação,
-turnos, seleção, incapacitação e encerramento da batalha.
+Validar cada etapa no Godot e preservar movimentação, turnos, seleção,
+incapacitação e encerramento da batalha. A lógica de inventário e equipamento
+pode ser verificada pelo console antes da interface.
 
 ------------------------------------------------------------------------
 
@@ -870,7 +969,10 @@ O protótipo já possui:
 -   Verificação de vitória e derrota.
 -   Interface básica de informações da unidade.
 
-A próxima atividade acordada é iniciar a **Etapa 1 --- Atributos e
-recursos**, revisando a versão atual de `unit.gd` antes de realizar
-alterações. A implementação deverá ocorrer passo a passo, com teste no
-Godot após cada mudança relevante.
+O protótipo também dispõe dos atributos e recursos derivados, precisão,
+evasão, dano físico, contra-ataque, follow-up e inspeção por hover descritos
+nas seções anteriores. O gerenciamento básico de equipamentos e quantidades foi validado no
+console, incluindo trocas com devolução de itens e operações inválidas.
+A próxima etapa é aplicar os modificadores dos acessórios. A integração
+do estoque ao grupo, os Suprimentos e as permissões por classe seguem
+planejados.

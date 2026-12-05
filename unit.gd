@@ -16,6 +16,7 @@ const ATTRIBUTE_DEX = "DEX"
 const ATTRIBUTE_SPD = "SPD"
 
 const FOLLOW_UP_SPD_THRESHOLD = 4
+const BASE_ACCESSORY_SLOTS = 2
 
 #Atributos primários
 var base_attributes: Dictionary = {
@@ -61,6 +62,10 @@ var is_alive: bool = true
 var is_incapacitated: bool = false
 var incapacitation_turns: int = 0
 
+#Equipamento
+var equipped_weapon: Weapon = null
+var equipped_accessories: Array[Accessory] = []
+
 #Construtor
 func _init(
 	unit_id: String,
@@ -90,7 +95,9 @@ func get_attribute(attribute: String) -> int:
 		push_error("Atributo inexistente: " + attribute)
 		return 0
 	
-	return base_attributes[attribute] + progression_bonuses[attribute]
+	return ( base_attributes[attribute] 
+	+ progression_bonuses[attribute]
+	+ get_equipment_bonus(attribute))
 	
 
 func take_damage(amount: int) -> int:
@@ -112,6 +119,16 @@ func heal(amount: int) -> int:
 	hp += actual_healing
 	
 	return actual_healing
+
+func synchronize_resources(previous_max_hp: int,previous_max_mp: int) -> void:
+	if hp > 0 and hp == previous_max_hp:
+		hp = max_hp
+	
+	if mp == previous_max_mp:
+		mp = max_mp
+	
+	hp = clampi(hp, 0, max_hp)
+	mp = clampi(mp, 0, max_mp)
 
 func restore_mp(amount: int) -> int:
 	if amount <= 0:
@@ -144,13 +161,12 @@ func get_hit_chance(target: Unit) -> int:
 	return clampi(chance, 5, 95)
 
 func calculate_physical_damage(
-	target: Unit,
-	weapon_power: int = 0,
+	target: Unit,	
 	class_power: int = 0
 ) -> int:
 	var raw_damage = (
 		get_attribute(ATTRIBUTE_STR)
-		+ weapon_power
+		+ get_weapon_power()
 		+ class_power
 		- target.get_attribute(ATTRIBUTE_DEF)
 	)
@@ -162,3 +178,191 @@ func has_speed_advantage(target: Unit) -> bool:
 		- target.get_attribute(ATTRIBUTE_SPD)
 	)
 	return speed_difference >= FOLLOW_UP_SPD_THRESHOLD
+
+func get_max_accessory_slots() -> int:
+	if equipped_weapon == null:
+		return BASE_ACCESSORY_SLOTS
+	
+	return maxi(
+		0,
+		BASE_ACCESSORY_SLOTS - equipped_weapon.accessory_slots_penalty
+	)
+
+func get_available_accessory_slots() -> int:
+	return maxi(
+		0,
+		get_max_accessory_slots() - equipped_accessories.size()
+	)
+
+func get_free_hands() -> int:
+	var occupied_hands: int = 0
+	
+	if equipped_weapon != null:
+		occupied_hands += equipped_weapon.hands_required
+	
+	if has_equipped_shield():
+		occupied_hands += 1
+	
+	return maxi(0, 2 - occupied_hands)
+
+func has_equipped_shield() -> bool:
+	for accessory in equipped_accessories:
+		if accessory.category == Accessory.AccessoryCategory.SHIELD:
+			return true
+	
+	return false
+
+func get_accessories_to_remove(weapon: Weapon) -> Array[Accessory]:
+	var remaining_acessories: Array[Accessory] = equipped_accessories.duplicate()
+	var accessories_to_remove: Array[Accessory] = []
+	
+	var max_slots: int = BASE_ACCESSORY_SLOTS
+	
+	if weapon != null:
+		max_slots = maxi(
+			0,
+			BASE_ACCESSORY_SLOTS - weapon.accessory_slots_penalty
+		)
+		
+		if weapon.hands_required == 2:
+			for accessory in equipped_accessories:
+				if accessory.category == Accessory.AccessoryCategory.SHIELD:
+					accessories_to_remove.append(accessory)
+					remaining_acessories.erase(accessory)
+	
+	while remaining_acessories.size() > max_slots:
+		accessories_to_remove.append(
+			remaining_acessories.pop_back()
+		)
+	
+	return accessories_to_remove
+
+func can_equip_accessory(accessory: Accessory) -> bool:
+	if accessory == null:
+		return false
+	
+	if get_available_accessory_slots() <= 0:
+		return false
+	
+	if accessory.category == Accessory.AccessoryCategory.SHIELD:
+		if has_equipped_shield():
+			return false
+		
+		if get_free_hands() <= 0:
+			return false
+	
+	return true
+
+func equip_accessory(item_id: String, inventory: Inventory) -> bool:
+	if inventory == null:
+		return false
+	
+	var accessory = ItemDatabase.get_item(item_id) as Accessory
+	
+	if not can_equip_accessory(accessory):
+		return false
+	
+	if not inventory.remove_item(item_id):
+		return false
+	
+	var previous_max_hp = max_hp
+	var previous_max_mp = max_mp
+	
+	equipped_accessories.append(accessory)
+	synchronize_resources(previous_max_hp, previous_max_mp)
+	
+	return true
+
+func unequip_accessory(index: int, inventory: Inventory, sync_resources: bool = true) -> bool:
+	if inventory == null:
+		return false
+	
+	if index < 0 or index >= equipped_accessories.size():
+		return false
+	
+	var accessory = equipped_accessories[index]
+	
+	if not inventory.add_item(accessory.id):
+		return false
+	
+	var previous_max_hp = max_hp
+	var previous_max_mp = max_mp
+	
+	equipped_accessories.remove_at(index)
+	if sync_resources: synchronize_resources(previous_max_hp, previous_max_mp)
+	
+	return true
+
+func unequip_weapon(inventory: Inventory) -> bool:
+	if inventory == null:
+		return false
+	
+	if equipped_weapon == null:
+		return false
+	
+	if not inventory.add_item(equipped_weapon.id):
+		return false
+	
+	equipped_weapon = null
+	
+	return true
+
+func equip_weapon(item_id: String, inventory: Inventory) -> bool:
+	if inventory == null:
+		return false
+	
+	var weapon = ItemDatabase.get_item(item_id) as Weapon
+	
+	if weapon == null:
+		return false
+	
+	if equipped_weapon == weapon:
+		return true
+	
+	if not inventory.has_item(item_id):
+		return false
+	
+	var accessories_to_remove = get_accessories_to_remove(weapon)
+	
+	#validar os itens que retornarão ao inventário
+	if equipped_weapon != null:
+		if not ItemDatabase.has_item(equipped_weapon.id):
+			return false
+		
+	for accessory in accessories_to_remove:
+		if not ItemDatabase.has_item(accessory.id):
+			return false
+		
+	var previous_max_hp = max_hp
+	var previous_max_mp = max_mp
+	
+	#Retirar a nova arma do inventário
+	if not inventory.remove_item(item_id):
+		return false
+		
+	#Devolver a arma anterior
+	if equipped_weapon != null:
+		unequip_weapon(inventory)
+	
+	#Devolver os acessórios incompatíveis
+	for accessory in accessories_to_remove:
+		var index = equipped_accessories.rfind(accessory)
+		unequip_accessory(index, inventory, false)
+	
+	equipped_weapon = weapon
+	synchronize_resources(previous_max_hp, previous_max_mp)
+	
+	return true
+
+func get_equipment_bonus(attribute: String) -> int:
+	var total_bonus: int = 0
+	
+	for accessory in equipped_accessories:
+		total_bonus += accessory.get_attribute_bonus(attribute)
+	
+	return total_bonus
+
+func get_weapon_power() -> int:
+	if equipped_weapon == null:
+		return 0
+	return equipped_weapon.power

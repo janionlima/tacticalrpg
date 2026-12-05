@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="Accessory" format=3 uid="uid://dbp2bnbjae6st"]
+
+[ext_resource type="Script" uid="uid://c1ltnpu7skero" path="res://accessory.gd" id="1_ikksc"]
+
+[resource]
+script = ExtResource("1_ikksc")
+attribute_bonuses = {
+"STR": 2
+}
+id = "strength_ring"
+item_name = "Anel de força"
+description = "Um anel que aumenta a força de seu usuário. (STR + 2)"
+metadata/_custom_type_script = "uid://c1ltnpu7skero"

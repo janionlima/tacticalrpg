@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="Accessory" format=3 uid="uid://sxevfv1g6uyj"]
+
+[ext_resource type="Script" uid="uid://c1ltnpu7skero" path="res://accessory.gd" id="1_kr2ha"]
+
+[resource]
+script = ExtResource("1_kr2ha")
+attribute_bonuses = {
+"SPD": 2
+}
+id = "agility_boots"
+item_name = "Botas da Agilidade"
+description = "Botas leves que aumentam a velocidade de seu usuário. (SPD +2)"
+metadata/_custom_type_script = "uid://c1ltnpu7skero"

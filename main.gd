@@ -104,23 +104,18 @@ func _ready() -> void:
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	
-	var sword: Weapon = preload("res://data/items/weapons/short_sword.tres")
+	var test_unit = Unit.new(
+		"test_unit",
+		"Unidade de teste",
+		Team.ALLIES,
+		Vector2i(0,0)
+	)
+	var inventory = Inventory.new()
+	inventory.add_item("strength_ring", 2)
+	inventory.add_item("steel_shield")
+	inventory.add_item("agility_boots")
+	inventory.add_item("energy_amulet")
 	
-	print("Itens cadastrados: ", ItemDatabase.get_item_count())
-	print("Registro: ", ItemDatabase.register_item(sword))
-	print("Itens cadastrados: ", ItemDatabase.get_item_count())
-	print("Espada existe?", ItemDatabase.has_item("short_sword"))
-	print("Item inexistente?", ItemDatabase.has_item("unknown_item"))
-	var recovered_item = ItemDatabase.get_item("short_sword")
-	
-	print("Nome: ", recovered_item.item_name)
-	print("É uma arma? ", recovered_item is Weapon)
-	print("Mesmo objeto: ", recovered_item == sword)
-	print("Registro duplicado: ", ItemDatabase.register_item(sword))
-	var invalid_item = Item.new()
-	print("Registro sem ID: ", ItemDatabase.register_item(invalid_item))
-	print("Registro nulo:", ItemDatabase.register_item(null))
-	print("Total de itens: ", ItemDatabase.get_item_count())
 
 func _on_revive_button_pressed() -> void:
 	if battle_ended:

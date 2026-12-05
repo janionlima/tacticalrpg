@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="Accessory" format=3 uid="uid://05j1f0xd6dnx"]
+
+[ext_resource type="Script" uid="uid://c1ltnpu7skero" path="res://accessory.gd" id="1_flwec"]
+
+[resource]
+script = ExtResource("1_flwec")
+category = 1
+attribute_bonuses = {
+"DEF": 4,
+"SPD": -1
+}
+id = "steel_shield"
+item_name = "Escudo de Aço"
+description = "Um escudo resistente, porém pesado."
+metadata/_custom_type_script = "uid://c1ltnpu7skero"
