@@ -165,7 +165,7 @@ func calculate_physical_damage(
 	class_power: int = 0
 ) -> int:
 	var raw_damage = (
-		get_attribute(ATTRIBUTE_STR)
+		get_offensive_attribute_power()
 		+ get_weapon_power()
 		+ class_power
 		- target.get_attribute(ATTRIBUTE_DEF)
@@ -366,3 +366,30 @@ func get_weapon_power() -> int:
 	if equipped_weapon == null:
 		return 0
 	return equipped_weapon.power
+
+func get_offensive_attribute_power() -> int:
+	if equipped_weapon == null:
+		return get_attribute(ATTRIBUTE_STR)
+	
+	var total_power: float = 0.0
+	for attribute in equipped_weapon.damage_scaling:
+		var scaling: float = equipped_weapon.damage_scaling[attribute]
+		total_power += get_attribute(attribute) * scaling
+	
+	return floori(total_power)
+
+func get_min_attack_range()-> int:
+	if equipped_weapon == null:
+		return 1
+	return equipped_weapon.min_range
+
+func get_max_attack_range() -> int:
+	if equipped_weapon == null:
+		return 1
+	return equipped_weapon.max_range
+
+func is_Attack_range_valid(distance: int) -> bool:
+	return (
+		distance >= get_min_attack_range() 
+		and distance <= get_max_attack_range()
+	)

@@ -104,17 +104,60 @@ func _ready() -> void:
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	
-	var test_unit = Unit.new(
-		"test_unit",
-		"Unidade de teste",
+	var warrior = Unit.new(
+		"test_warrior",
+		"Guerreiro",
 		Team.ALLIES,
-		Vector2i(0,0)
+		Vector2i(0,0),
+		{
+			Unit.ATTRIBUTE_STR: 8,
+			Unit.ATTRIBUTE_DEX: 4
+		}
+	)
+	
+	var archer = Unit.new(
+		"test_archer",
+		"Arqueiro",
+		Team.ALLIES,
+		Vector2i(0,1),
+		{
+			Unit.ATTRIBUTE_STR: 4,
+			Unit.ATTRIBUTE_DEX: 8
+		}
+	)
+	
+	var defender = Unit.new(
+		"test_defender",
+		"Defensor",
+		Team.ENEMIES,
+		Vector2i(1,0)
 	)
 	var inventory = Inventory.new()
-	inventory.add_item("strength_ring", 2)
+	inventory.add_item("short_sword", 2)
+	inventory.add_item("long_bow", 2)
+	inventory.add_item("strength_ring")
 	inventory.add_item("steel_shield")
 	inventory.add_item("agility_boots")
 	inventory.add_item("energy_amulet")
+	
+	print("--- Espada curta ---")
+	warrior.equip_weapon("short_sword", inventory)
+	archer.equip_weapon("short_sword", inventory)
+	print("Guerreiro: ", warrior.calculate_physical_damage(defender))
+	print("Arqueiro: ", archer.calculate_physical_damage(defender))
+	
+	print("--- Arco longo ---")
+	warrior.equip_weapon("long_bow", inventory)
+	archer.equip_weapon("long_bow", inventory)
+	print("Guerreiro: ", warrior.calculate_physical_damage(defender))
+	print("Arqueiro: ", archer.calculate_physical_damage(defender))
+	
+	print("--- Arqueiro com anel de força ---")
+	archer.equip_accessory("strength_ring", inventory)
+	print("STR: ", archer.get_attribute(Unit.ATTRIBUTE_STR))
+	print("Poder ofensivo dos atributos: ", archer.get_offensive_attribute_power())
+	print("Arqueiro: ", archer.calculate_physical_damage(defender))
+	
 	
 
 func _on_revive_button_pressed() -> void:

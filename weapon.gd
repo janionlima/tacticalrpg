@@ -26,5 +26,9 @@ enum DamageType {
 @export var min_range: int = 1
 @export var max_range: int = 1
 
+@export var damage_scaling: Dictionary = {
+	"STR": 1.0
+}
+
 @export_range(1,2) var hands_required: int = 1
 @export_range(0,1) var accessory_slots_penalty: int = 0
