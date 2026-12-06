@@ -47,6 +47,15 @@ var elara_attributes = {
 	Unit.ATTRIBUTE_DEX: 6,
 	Unit.ATTRIBUTE_SPD: 4
 }
+var ziro_attributes = {
+	Unit.ATTRIBUTE_STR : 4,
+	Unit.ATTRIBUTE_MAG : 2,
+	Unit.ATTRIBUTE_VIT : 5,
+	Unit.ATTRIBUTE_DEF : 4,
+	Unit.ATTRIBUTE_RES : 4,
+	Unit.ATTRIBUTE_DEX : 9,
+	Unit.ATTRIBUTE_SPD : 7
+}
 
 var units: Array[Unit] = [
 	Unit.new(
@@ -68,11 +77,20 @@ var units: Array[Unit] = [
 		Team.ALLIES,
 		Vector2i(2,4),
 		elara_attributes,
+	),
+	Unit.new(
+		"ziro",
+		"Ziro",
+		Team.ALLIES,
+		Vector2i(3,4),
+		ziro_attributes,
 	)
 ]
 
 var selected_unit_index = -1
 var battle_ended:bool = false
+
+var party_inventory: Inventory = Inventory.new()
 
 @onready var name_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/NameLabel
 @onready var team_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/TeamLabel
@@ -84,7 +102,12 @@ var battle_ended:bool = false
 
 func _draw() -> void:
 	draw_battlefield()
-	draw_movement_range()
+	
+	if current_action_mode == ActionMode.ATTACK:
+		draw_attack_range()
+	else:
+		draw_movement_range()
+	
 	draw_selected_tile()
 	draw_hovered_tile()
 	
@@ -104,59 +127,15 @@ func _ready() -> void:
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	
-	var warrior = Unit.new(
-		"test_warrior",
-		"Guerreiro",
-		Team.ALLIES,
-		Vector2i(0,0),
-		{
-			Unit.ATTRIBUTE_STR: 8,
-			Unit.ATTRIBUTE_DEX: 4
-		}
-	)
+	party_inventory.add_item("short_sword")
+	party_inventory.add_item("long_bow")
 	
-	var archer = Unit.new(
-		"test_archer",
-		"Arqueiro",
-		Team.ALLIES,
-		Vector2i(0,1),
-		{
-			Unit.ATTRIBUTE_STR: 4,
-			Unit.ATTRIBUTE_DEX: 8
-		}
-	)
+	units[0].equip_weapon("short_sword", party_inventory)
+	units[3].equip_weapon("long_bow", party_inventory)
 	
-	var defender = Unit.new(
-		"test_defender",
-		"Defensor",
-		Team.ENEMIES,
-		Vector2i(1,0)
-	)
-	var inventory = Inventory.new()
-	inventory.add_item("short_sword", 2)
-	inventory.add_item("long_bow", 2)
-	inventory.add_item("strength_ring")
-	inventory.add_item("steel_shield")
-	inventory.add_item("agility_boots")
-	inventory.add_item("energy_amulet")
+	party_inventory.add_item("long_bow")
+	units[1].equip_weapon("long_bow", party_inventory)
 	
-	print("--- Espada curta ---")
-	warrior.equip_weapon("short_sword", inventory)
-	archer.equip_weapon("short_sword", inventory)
-	print("Guerreiro: ", warrior.calculate_physical_damage(defender))
-	print("Arqueiro: ", archer.calculate_physical_damage(defender))
-	
-	print("--- Arco longo ---")
-	warrior.equip_weapon("long_bow", inventory)
-	archer.equip_weapon("long_bow", inventory)
-	print("Guerreiro: ", warrior.calculate_physical_damage(defender))
-	print("Arqueiro: ", archer.calculate_physical_damage(defender))
-	
-	print("--- Arqueiro com anel de força ---")
-	archer.equip_accessory("strength_ring", inventory)
-	print("STR: ", archer.get_attribute(Unit.ATTRIBUTE_STR))
-	print("Poder ofensivo dos atributos: ", archer.get_offensive_attribute_power())
-	print("Arqueiro: ", archer.calculate_physical_damage(defender))
 	
 	
 
@@ -189,6 +168,10 @@ func _on_attack_button_pressed() -> void:
 	
 	if not is_unit_active(selected_unit_index):
 		print("Esta unidade não pode executar ações!")
+		return
+	
+	if units[selected_unit_index].has_acted:
+		print("Esta unidade já executou uma ação neste turno!")
 		return
 	
 	current_action_mode = ActionMode.ATTACK
@@ -371,6 +354,29 @@ func draw_selected_unit(cell: Vector2i):
 		true
 	)
 
+func draw_attack_range() -> void:
+	if selected_unit_index == -1:
+		return
+	
+	var unit = units[selected_unit_index]
+	
+	if not is_unit_active(selected_unit_index):
+		return
+	
+	if unit.has_acted:
+		return
+	
+	var cells = get_attack_range_cells(unit)
+	
+	for cell in cells:
+		var center = grid_to_screen(cell)
+		draw_tile(
+			center,
+			Color(1.0, 0.2, 0.2, 0.35),
+			Color(1.0, 0.2, 0.2, 0.8),
+			1.0
+		)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if battle_ended:
 		return
@@ -413,8 +419,8 @@ func _unhandled_input(event: InputEvent) -> void:
 							print("Selecione uma unidade inimiga!")
 						elif not is_unit_active(clicked_unit_index):
 							print("Esta unidade não pode ser atacada!")
-						elif not can_attack(attacker.cell, target.cell):
-							print("Alvo fora do alcance do ataque!")
+						elif not can_attack(attacker, target):
+							print("Alvo fora do alcance do ataque!")						
 						else:
 							attack(selected_unit_index, clicked_unit_index)
 							attacker.has_acted = true
@@ -439,7 +445,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						print("Esta unidade morreu definitivamente!")
 					elif not is_incapacitated(clicked_unit_index):
 						print("Esta unidade não está incapacitada!")
-					elif not can_attack(units[selected_unit_index].cell, units[clicked_unit_index].cell):
+					elif grid_distance(units[selected_unit_index].cell, units[clicked_unit_index].cell) != 1:
 						print("Unidade incapacitada fora do alcance da ressurreição!")
 					else:
 						revive_unit(clicked_unit_index)
@@ -630,25 +636,21 @@ func run_enemy_turn() ->void:
 					target.unit_name,
 					" como alvo!"
 				)
-				#inimigo se move para próximo ao alvo
-				var destination = find_best_move(enemy.cell, target.cell)
+				# Busca uma posição dentro do alcance da arma.
+				var destination = find_best_move(enemy, target.cell)
 				
 				if destination != enemy.cell:
-					units[i].cell = destination
-					units[i].has_moved = true
-					
-					print(enemy.unit_name, " se moveu para ", destination)					
+					enemy.cell = destination
+					enemy.has_moved = true
+					print(enemy.unit_name, " se moveu para ", destination)
+
+				if can_attack(enemy, target):
+					print(enemy.unit_name, " está ao alcance do ataque!")
+					attack(i, target_index)
+					if battle_ended:
+						return
 				else:
-					print(enemy.unit_name, " não encontrou um movimento válido")
-				
-				# Verifica o alcance de ataque após a movimentação.
-				if can_attack(enemy.cell, target.cell):
-						print(enemy.unit_name," está ao alcance do ataque! ")
-						attack(i, target_index)
-						if battle_ended:
-							return
-				else:
-						print(enemy.unit_name, " ainda está longe demais para atacar! ")
+					print(enemy.unit_name, " está fora do alcance do ataque!")
 			else:
 				print(enemy.unit_name, " não encontrou aliados!")	
 	
@@ -670,32 +672,36 @@ func find_nearest_ally(enemy_cell: Vector2i) -> int:
 	
 	return nearest_ally_index
 
-func find_best_move(enemy_cell: Vector2i, target_cell: Vector2i) -> Vector2i:
-	var best_cell = enemy_cell
-	var shortest_distance = grid_distance(enemy_cell, target_cell)
+func find_best_move(enemy: Unit, target_cell: Vector2i) -> Vector2i:
+	var origin := enemy.cell
+	var min_range := enemy.get_min_attack_range()
+	var max_range := enemy.get_max_attack_range()
+	var distance := grid_distance(origin, target_cell)
+	var best_gap := absi(distance - clampi(distance, min_range, max_range))
+	var best_cell := origin
+	
+	if best_gap == 0:
+		return origin
 	
 	for x in range(MAP_WIDTH):
 		for y in range(MAP_HEIGHT):
-			var candidate_cell = Vector2i(x,y)
+			var candidate_cell := Vector2i(x, y)
 			
-			if is_cell_occupied(candidate_cell):
+			if is_cell_occupied(candidate_cell) or grid_distance(origin, candidate_cell) > 3:
 				continue
 			
-			var movement_distance = grid_distance(enemy_cell, candidate_cell)
+			var candidate_distance := grid_distance(candidate_cell, target_cell)
+			var candidate_gap := absi(candidate_distance - clampi(candidate_distance, min_range, max_range))
 			
-			if movement_distance > 3:
-				continue
-			
-			var distance_to_target = grid_distance(candidate_cell, target_cell)
-			
-			if distance_to_target < shortest_distance:
-				shortest_distance = distance_to_target
+			if candidate_gap < best_gap:
+				best_gap = candidate_gap
 				best_cell = candidate_cell
 	
 	return best_cell
 	
-func can_attack(attacker_cell: Vector2i, target_cell: Vector2i) -> bool:
-	return grid_distance(attacker_cell, target_cell) == 1
+func can_attack(attacker: Unit, target: Unit) -> bool:
+	var distance := grid_distance(attacker.cell, target.cell)
+	return attacker.is_Attack_range_valid(distance)
 	
 func attack(attacker_index:int, target_index: int) -> void:
 	if not is_unit_active(attacker_index):
@@ -707,16 +713,18 @@ func attack(attacker_index:int, target_index: int) -> void:
 	var target = units[target_index]
 	var counterattack_performed: bool = false
 	
+	if not can_attack(attacker, target):
+		return
+	
 	#Ataque inicial	
 	resolve_attack_damage(attacker_index, target_index)
 	
 	#Contra-ataque
-	if is_unit_active(target_index):
-		if grid_distance(attacker.cell, target.cell) == 1:
-			if roll_to_counterattack():
-				counterattack_performed = true
-				print(target.unit_name, " realizou um contra-ataque!")
-				resolve_attack_damage(target_index, attacker_index)
+	if is_unit_active(target_index) and can_attack(target, attacker):
+		if roll_to_counterattack():
+			counterattack_performed = true
+			print(target.unit_name, " realizou um contra-ataque!")
+			resolve_attack_damage(target_index, attacker_index)
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
@@ -820,6 +828,19 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
 		target.hp,
 		" HP."
 	)
+
+func get_attack_range_cells(unit: Unit) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	
+	for x in range(MAP_WIDTH):
+		for y in range(MAP_HEIGHT):
+			var cell = Vector2i(x,y)
+			var distance = grid_distance(unit.cell, cell)
+			
+			if unit.is_Attack_range_valid(distance):
+				cells.append(cell)
+	
+	return cells
 
 func check_game_over()-> void:
 	var active_allies = 0
