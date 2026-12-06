@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 04/12/2026
+> **Última consolidação:** 06/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -347,19 +347,16 @@ Regras de criação das fichas iniciais:
   SPD                4
   **Total**     **35**
 
-### 6.4. Atributos-base e progressão
+**Ziro**
 
-Os atributos devem ser separados em duas parcelas:
+| STR | MAG | VIT | DEF | RES | DEX | SPD | Total |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 2 | 5 | 4 | 4 | 9 | 7 | 35 |
 
-1.  **Atributos-base:** características individuais e permanentes do
-    personagem.
-2.  **Bônus de progressão:** ganhos acumulados ao evoluir nas classes.
+### 6.4. Atributos-base, progressão e equipamentos
 
-O atributo efetivo será:
-
-``` text
-Atributo efetivo = Atributo-base + Bônus acumulado de progressão
-```
+O atributo efetivo soma o valor-base individual, os bônus permanentes de
+progressão e os modificadores dos acessórios equipados.
 
 Os 35 pontos se aplicam somente aos atributos-base iniciais. Os bônus de
 progressão não precisam respeitar esse orçamento, e os atributos
@@ -459,10 +456,15 @@ futuramente.
 HP e MP atuais são recursos mutáveis. HP e MP máximos são derivados dos
 atributos efetivos.
 
-Quando atributos, classe ou equipamentos alterarem os valores máximos,
-os recursos atuais deverão ser tratados com cuidado: não devem
-ultrapassar o novo máximo. A política de recuperação ou ajuste ao
-reduzir o máximo deverá ser definida na implementação.
+Ao mudar equipamentos, HP e MP são sincronizados independentemente.
+Um recurso cheio acompanha o novo máximo. Um recurso parcialmente
+consumido conserva o valor atual, limitado ao novo máximo. HP zero
+permanece zero. Na troca de arma, a sincronização ocorre uma vez, após
+as remoções de acessórios.
+
+Reduzir o máximo até o valor atual e depois aumentá-lo pode recuperar
+parte do recurso. Esse comportamento foi aceito como observação de
+balanceamento.
 
 **Atenção à duplicidade:** se VIT e MAG aumentarem por progressão de
 classe e HP/MP forem derivados desses atributos, não se deve adicionar
@@ -479,40 +481,40 @@ A função `attack()` não deverá concentrar toda a matemática do combate.
 Ela deve orquestrar a sequência, delegando cálculos e verificações a
 funções especializadas.
 
-A implementação atual usa `resolve_attack_damage()` para cada golpe, `roll_to_hit()` e `roll_to_counterattack()` para os testes aleatórios e `has_speed_advantage()` para o limiar de SPD. `Unit` calcula a chance de acerto e o dano físico.
-
-Responsabilidades de referência para a evolução do código:
-
--   `resolve_strike()`: resolve uma tentativa individual de golpe.
--   `calculate_hit_chance()`: calcula a chance de acerto.
--   `calculate_physical_damage()`: calcula dano físico.
--   `calculate_magical_damage()`: calcula dano mágico.
--   `can_counter_attack()`: verifica se o contra-ataque é possível.
--   `check_follow_up_attack()`: verifica se há ataque adicional.
-
-Os nomes poderão ser ajustados durante a implementação, preservando a
-separação de responsabilidades.
+O controlador da batalha valida alcance e estados, ordena os golpes e
+faz as rolagens. Cada golpe usa `resolve_attack_damage()`. A unidade
+calcula a chance de acerto, a vantagem de Velocidade e o dano.
 
 ### 8.2. Dano físico e mágico
 
-O modelo conceitual aprovado é:
+`calculate_attack_damage()` aplica a mesma fórmula aos ataques
+convencionais físicos e mágicos.
 
--   Ataque físico: Força, poder da arma e Defesa do alvo.
--   Ataque mágico: Magia, poder mágico e Resistência do alvo.
-
-Uma fórmula inicial possível para dano físico é:
-
-``` text
-Dano físico = max(dano mínimo, STR + poder da arma - DEF do alvo)
+```text
+Contribuição ofensiva = piso(soma dos atributos efetivos × seus coeficientes)
+Dano = max(0, Contribuição ofensiva + Poder da arma + Poder da classe − Mitigação)
 ```
 
-Para dano mágico:
+Os coeficientes são configurados por arma em `damage_scaling`, podem somar
+mais ou menos de 100% e são aplicados antes de um único arredondamento.
+`damage_type` determina a mitigação, com DEF para físico e RES para
+mágico. Escalonamento, tipo e alcance são independentes. O poder de
+classe tem valor padrão zero. O dano aplicado é limitado ao HP restante.
 
-``` text
-Dano mágico = max(dano mínimo, MAG + poder mágico - RES do alvo)
-```
+Ataques convencionais compartilham as regras de acerto, contra-ataque
+e follow-up, e dispensam MP. Habilidades mágicas poderão ter custos de MP
+e regras próprias.
 
-O protótipo aplica dano físico com mínimo zero. Seu cálculo aceita poder de arma e de classe, ambos com valor padrão zero. O ataque atual usa esses valores padrão. O dano mágico, a integração dos equipamentos e a calibração dos parâmetros seguem planejados.
+| Configuração | Poder | Escalonamento | Tipo | Alcance |
+| --- | ---: | --- | --- | --- |
+| Desarmado | 0 | 100% STR | Físico | 1 |
+| Espada curta | 4 | 100% STR | Físico | 1 |
+| Arco longo de Ziro | 5 | 50% STR + 50% DEX | Físico | 2–3 |
+| Cajado de aprendiz de Elara | 4 | 100% MAG | Mágico | 1–2 |
+
+O cajado pertence à categoria `STAFF`, ocupa duas mãos e preserva os dois
+espaços de acessórios. O dano mágico foi validado no console. O teste em
+batalha com Elara, incluindo contra-ataque e conferência de MP, segue pendente.
 
 ### 8.3. Sequência de resolução do combate
 
@@ -541,7 +543,7 @@ automaticamente.
 O defensor precisará cumprir as seguintes condições:
 
 1.  Permanecer ativo após a tentativa de golpe inicial, inclusive se ela errar.
-2.  Estar ao alcance do atacante. O protótipo verifica adjacência (distância Manhattan igual a 1). A integração de armas e habilidades aplicará o alcance da reação.
+2.  Estar ao alcance da arma do defensor, conforme a seção 8.6.
 3.  Ser aprovado em uma checagem aleatória de contra-ataque.
 
 **Chance provisória de contra-ataque: 50%.**
@@ -586,13 +588,29 @@ as unidades estiverem ativas. A regra vale para aliados e inimigos.
 Contra-ataque e follow-up compõem o fluxo validado do protótipo registrado
 nesta consolidação. A Velocidade preserva a ordem dos turnos por equipe.
 
+### 8.6. Alcance de ataque e IA
+
+A distância Manhattan deve estar entre `min_range` e `max_range`,
+inclusive. A seleção do alvo, a execução do ataque e a IA usam a mesma
+regra. O defensor usa o alcance da própria arma para reagir. A IA busca
+uma célula livre e alcançável que melhore a distância à faixa de ataque,
+inclusive afastando-se quando está perto demais.
+
+O modo de ataque destaca em vermelho todas as células da faixa a partir
+da posição atual, inclusive as ocupadas. Com arco longo, as adjacentes
+ficam fora do destaque. Cancelar o modo restaura o destaque de movimento.
+Uma unidade que já agiu fica impedida de ativar o modo.
+
+O combate à distância, o destaque visual e o movimento da IA foram
+validados em batalha. O Goblin recebeu um arco temporário para o teste.
+
 ------------------------------------------------------------------------
 
 ## 9. Itens, armas e equipamentos
 
-O catálogo e as operações básicas de equipamento foram implementados e
-validados no console. As permissões por classe, a aplicação dos bônus dos
-acessórios e a integração das armas ao combate seguem planejadas.
+O catálogo, as operações de equipamento e os bônus de acessórios foram
+validados no console. O alcance das armas está integrado à batalha.
+As permissões por classe seguem planejadas.
 
 ### 9.1. Espaços e permissões por classe
 
@@ -605,9 +623,10 @@ catálogo de classes.
 
 ### 9.2. Propriedades de armas
 
-Cada arma define categoria, poder, alcance mínimo e máximo e tipo de dano
-(físico ou mágico). O alcance equipado será considerado no ataque inicial e
-na reação. O poder ofensivo da arma entra separadamente no cálculo de dano.
+Cada arma define categoria, poder, alcance mínimo e máximo, tipo de dano
+e coeficientes de escalonamento. Esses campos são configuráveis no
+Resource. O alcance é usado no ataque e na reação, e o poder entra
+separadamente no cálculo de dano.
 
 ```gdscript
 var hands_required: int = 1
@@ -658,13 +677,11 @@ em batalha permanecem fora da implementação básica.
 
 ### 9.5. Modificadores de acessórios
 
-Cada acessório define um dicionário `attribute_bonuses`, com zero para
-atributos ausentes. A próxima etapa do tutorial é somar dinamicamente os
-modificadores dos acessórios equipados ao atributo-base e ao bônus
-permanente de progressão. Exemplares repetidos somam seus bônus e valores
-negativos também entram no cálculo. O poder da arma continua separado do
-atributo efetivo. A política de ajuste de HP e MP atuais quando os máximos
-mudam continua pendente.
+Cada acessório define `attribute_bonuses`, com zero para atributos
+ausentes. A unidade soma dinamicamente os bônus dos acessórios equipados,
+incluindo exemplares repetidos e valores negativos. Os modificadores
+deixam de contribuir ao desequipar. HP e MP são sincronizados conforme
+a seção 7.6.
 
 ## 9A. Inventário coletivo e Suprimentos
 
@@ -675,9 +692,8 @@ acessórios, consumíveis e eventuais itens de missão. Itens obtidos entram
 no estoque coletivo. Equipar retira uma unidade do estoque disponível.
 Desequipar devolve essa unidade. A estrutura `Inventory` já controla
 quantidades por ID de item, rejeita entradas inválidas e remove a entrada
-quando o saldo chega a zero. O protótipo usa essa estrutura nos testes de
-equipamentos. A integração com o estoque compartilhado da campanha e com
-recompensas ainda precisa ser feita.
+quando o saldo chega a zero. A cena de batalha usa `party_inventory` no equipamento inicial. O
+estoque persistente de campanha e as recompensas seguem planejados.
 
 ### 9A.2. Suprimentos de batalha
 
@@ -844,7 +860,7 @@ Catálogo de definições de habilidades.
 | Script | Responsabilidade |
 | --- | --- |
 | `item.gd` | Definição comum de itens. |
-| `weapon.gd` | Categoria, poder, alcance, tipo de dano, mãos e penalidade de espaços. |
+| `weapon.gd` | Categoria, poder, alcance, tipo de dano, escalonamento, mãos e penalidade de espaços. |
 | `accessory.gd` | Categoria e modificadores de atributos, incluindo escudos. |
 | `Consumable.gd` | Definição planejada de alcance, alvos, efeito e condições de uso. |
 | `itemDatabase.gd` | Catálogo de definições de itens. |
@@ -898,20 +914,18 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 ### 13.1. Etapas concluídas no protótipo
 
 - Atributos-base, estrutura de bônus acumulados e HP e MP derivados.
-- Precisão, evasão, chance de acerto e primeiro cálculo de dano físico.
-- Contra-ataque, follow-up por SPD e verificações de estado entre golpes.
-- Inspeção por hover no painel de unidade.
-- Recursos de itens, armas e acessórios, carregamento do catálogo e controle de quantidades.
-- Equipar, desequipar e trocar armas e acessórios, com devolução ao inventário e validação de mãos, espaços e escudos.
+- Precisão, evasão, contra-ataque, follow-up e inspeção por hover.
+- Catálogo, quantidades e operações de equipamento com validação de mãos, espaços e escudos.
+- Modificadores de acessórios, sincronização de HP e MP e escalonamento por atributos.
+- Alcance visual e combate à distância para jogador e IA.
+- Cálculo unificado de dano físico e mágico, validado no console.
 
-### 13.2. Próximas etapas propostas
+### 13.2. Próximas etapas
 
-1. Aplicar e validar os modificadores de acessórios no cálculo de atributos.
-2. Integrar poder, alcance e tipo de dano das armas ao combate, incluindo dano mágico e alcance de reação.
-3. Introduzir permissões por classe e testar a revalidação na evolução de classe. Retomar níveis, histórico e habilidades.
-4. Integrar o inventário coletivo ao fluxo do grupo.
-5. Criar `Consumable.gd` e implementar preparação, uso e devolução dos Suprimentos.
-6. Construir a interface de gerenciamento de equipamentos, preparação dos Suprimentos e uso de itens em batalha.
+1. Validar o cajado de Elara em batalha, incluindo contra-ataques e MP.
+2. Iniciar o sistema de classes com Resources e catálogo. A proposta inicial do tutorial é começar por `Warrior`, `Archer` e `Mage`, com permissões de equipamento, movimento e bônus de classe. Progressão e habilidades entram nas etapas seguintes. O [documento de classes e progressão](sistema_de_classes.md) detalha o design.
+3. Integrar o inventário coletivo à campanha e às recompensas.
+4. Implementar consumíveis, Suprimentos e suas interfaces.
 
 Validar cada etapa no Godot e preservar movimentação, turnos, seleção,
 incapacitação e encerramento da batalha. A lógica de inventário e equipamento
@@ -969,10 +983,7 @@ O protótipo já possui:
 -   Verificação de vitória e derrota.
 -   Interface básica de informações da unidade.
 
-O protótipo também dispõe dos atributos e recursos derivados, precisão,
-evasão, dano físico, contra-ataque, follow-up e inspeção por hover descritos
-nas seções anteriores. O gerenciamento básico de equipamentos e quantidades foi validado no
-console, incluindo trocas com devolução de itens e operações inválidas.
-A próxima etapa é aplicar os modificadores dos acessórios. A integração
-do estoque ao grupo, os Suprimentos e as permissões por classe seguem
-planejados.
+O protótipo inclui equipamentos com modificadores de atributos, cálculo
+unificado de dano e combate à distância. O alcance foi validado em
+batalha, e o cálculo mágico foi validado no console. A confirmação do
+cajado de Elara em batalha precede a próxima etapa, o sistema de classes.

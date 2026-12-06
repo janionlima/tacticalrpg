@@ -160,15 +160,17 @@ func get_hit_chance(target: Unit) -> int:
 	var chance = get_accuracy() - target.get_evasion()
 	return clampi(chance, 5, 95)
 
-func calculate_physical_damage(
+func calculate_attack_damage(
 	target: Unit,	
 	class_power: int = 0
 ) -> int:
+	var defensive_attribute = get_target_defensive_attribute()
+	
 	var raw_damage = (
 		get_offensive_attribute_power()
 		+ get_weapon_power()
 		+ class_power
-		- target.get_attribute(ATTRIBUTE_DEF)
+		- target.get_attribute(defensive_attribute)
 	)
 	return maxi(0, raw_damage)
 
@@ -377,6 +379,19 @@ func get_offensive_attribute_power() -> int:
 		total_power += get_attribute(attribute) * scaling
 	
 	return floori(total_power)
+
+func get_weapon_damage_type() -> Weapon.DamageType:
+	if equipped_weapon == null:
+		return Weapon.DamageType.PHYSICAL
+		
+	return equipped_weapon.damage_type
+
+func get_target_defensive_attribute() -> String:
+	match get_weapon_damage_type():
+		Weapon.DamageType.MAGICAL:
+			return ATTRIBUTE_RES
+		_:
+			return ATTRIBUTE_DEF
 
 func get_min_attack_range()-> int:
 	if equipped_weapon == null:

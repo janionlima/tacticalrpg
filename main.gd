@@ -129,12 +129,22 @@ func _ready() -> void:
 	
 	party_inventory.add_item("short_sword")
 	party_inventory.add_item("long_bow")
+	party_inventory.add_item("apprentice_staff")	
 	
 	units[0].equip_weapon("short_sword", party_inventory)
+	units[2].equip_weapon("apprentice_staff", party_inventory)
 	units[3].equip_weapon("long_bow", party_inventory)
 	
 	party_inventory.add_item("long_bow")
 	units[1].equip_weapon("long_bow", party_inventory)
+	
+	print("--- Dano físico ---")
+	print("Aldric -> Goblin: ", units[0].calculate_attack_damage(units[1]))
+	print("Aldric -> Elara: ", units[0].calculate_attack_damage(units[2]))
+	
+	print("--- Dano mágico ---")
+	print("Elara -> Goblin: ", units[2].calculate_attack_damage(units[1]))
+	print("Elara -> Aldric: ", units[2].calculate_attack_damage(units[0]))
 	
 	
 	
@@ -792,7 +802,7 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
 	var target = units[target_index]
 	
 	if roll_to_hit(attacker, target):
-		var damage = attacker.calculate_physical_damage(target)
+		var damage = attacker.calculate_attack_damage(target)
 		var damage_applied = target.take_damage(damage)
 		
 		print(
