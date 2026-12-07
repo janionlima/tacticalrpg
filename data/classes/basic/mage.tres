@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://bsb58fcvq2lr2"]
+
+[ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_02fmb"]
+
+[resource]
+script = ExtResource("1_02fmb")
+id = "mage"
+class_name_display = "Mage"
+description = "Estudioso das artes arcanas, capaz de canalizar energia mágica através de cajados e varinhas."
+movement_range = 2
+attack_power = 3
+allowed_weapon_categories = Array[int]([6, 7])
+allowed_acessory_categories = Array[int]([0, 3])
+metadata/_custom_type_script = "uid://n311dqw34x2g"

@@ -17,6 +17,7 @@ const ATTRIBUTE_SPD = "SPD"
 
 const FOLLOW_UP_SPD_THRESHOLD = 4
 const BASE_ACCESSORY_SLOTS = 2
+const DEFAULT_MOVEMENT_RANGE: int = 3
 
 #Atributos primários
 var base_attributes: Dictionary = {
@@ -46,6 +47,9 @@ var cell: Vector2i
 #Atributos básicos
 var hp: int
 var mp: int
+
+#Classe
+var current_class: UnitClass = null
 
 var max_hp: int:
 	get:
@@ -160,16 +164,13 @@ func get_hit_chance(target: Unit) -> int:
 	var chance = get_accuracy() - target.get_evasion()
 	return clampi(chance, 5, 95)
 
-func calculate_attack_damage(
-	target: Unit,	
-	class_power: int = 0
-) -> int:
+func calculate_attack_damage(target: Unit) -> int:
 	var defensive_attribute = get_target_defensive_attribute()
 	
 	var raw_damage = (
 		get_offensive_attribute_power()
 		+ get_weapon_power()
-		+ class_power
+		+ get_class_attack_power()
 		- target.get_attribute(defensive_attribute)
 	)
 	return maxi(0, raw_damage)
@@ -240,7 +241,7 @@ func get_accessories_to_remove(weapon: Weapon) -> Array[Accessory]:
 	return accessories_to_remove
 
 func can_equip_accessory(accessory: Accessory) -> bool:
-	if accessory == null:
+	if not is_accessory_alowed_by_class(accessory):
 		return false
 	
 	if get_available_accessory_slots() <= 0:
@@ -315,7 +316,7 @@ func equip_weapon(item_id: String, inventory: Inventory) -> bool:
 	
 	var weapon = ItemDatabase.get_item(item_id) as Weapon
 	
-	if weapon == null:
+	if not is_weapon_allowed_by_class(weapon):
 		return false
 	
 	if equipped_weapon == weapon:
@@ -356,6 +357,21 @@ func equip_weapon(item_id: String, inventory: Inventory) -> bool:
 	
 	return true
 
+func has_equipped_weapon() -> bool:
+	return equipped_weapon != null
+
+func get_weapon_display_name() -> String:
+	if not has_equipped_weapon():
+		return "Desarmado"
+	
+	return equipped_weapon.item_name
+
+func get_weapon_id() -> String:
+	if not has_equipped_weapon():
+		return ""
+	return equipped_weapon.id
+
+
 func get_equipment_bonus(attribute: String) -> int:
 	var total_bonus: int = 0
 	
@@ -365,12 +381,12 @@ func get_equipment_bonus(attribute: String) -> int:
 	return total_bonus
 
 func get_weapon_power() -> int:
-	if equipped_weapon == null:
+	if not has_equipped_weapon():	
 		return 0
 	return equipped_weapon.power
 
 func get_offensive_attribute_power() -> int:
-	if equipped_weapon == null:
+	if not has_equipped_weapon():
 		return get_attribute(ATTRIBUTE_STR)
 	
 	var total_power: float = 0.0
@@ -381,7 +397,7 @@ func get_offensive_attribute_power() -> int:
 	return floori(total_power)
 
 func get_weapon_damage_type() -> Weapon.DamageType:
-	if equipped_weapon == null:
+	if not has_equipped_weapon():
 		return Weapon.DamageType.PHYSICAL
 		
 	return equipped_weapon.damage_type
@@ -394,12 +410,12 @@ func get_target_defensive_attribute() -> String:
 			return ATTRIBUTE_DEF
 
 func get_min_attack_range()-> int:
-	if equipped_weapon == null:
+	if not has_equipped_weapon():
 		return 1
 	return equipped_weapon.min_range
 
 func get_max_attack_range() -> int:
-	if equipped_weapon == null:
+	if not has_equipped_weapon():
 		return 1
 	return equipped_weapon.max_range
 
@@ -408,3 +424,60 @@ func is_Attack_range_valid(distance: int) -> bool:
 		distance >= get_min_attack_range() 
 		and distance <= get_max_attack_range()
 	)
+
+func set_initial_class(class_id: String) -> bool:
+	if current_class != null:
+		return false
+	
+	var unit_class = ClassDatabase.get_unit_class(class_id)
+	
+	if unit_class == null:
+		return false
+	
+	current_class = unit_class
+	
+	return true
+
+func has_class() -> bool:
+	return current_class != null
+
+func get_class_id() -> String:
+	if not has_class():
+		return ""
+	
+	return current_class.id
+
+func get_class_display_name() -> String:
+	if not has_class():
+		return "Sem classe"
+	
+	return current_class.class_name_display
+
+func get_class_attack_power() -> int:
+	if not has_class():
+		return 0
+	return current_class.attack_power
+
+func is_weapon_allowed_by_class(weapon: Weapon) -> bool:
+	if weapon == null:
+		return false
+	
+	if not has_class():
+		return true
+	
+	return current_class.can_equip_weapon_category(weapon.category)
+
+func is_accessory_alowed_by_class(accessory: Accessory) -> bool:
+	if accessory == null:
+		return false
+	
+	if not has_class():
+		return true
+	
+	return current_class.can_equip_accessory_category(accessory.category)
+
+func get_movement_range() -> int:
+	if not has_class():
+		return DEFAULT_MOVEMENT_RANGE
+	
+	return current_class.movement_range

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://be5t11y65i8ss"]
+
+[ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_fntr1"]
+
+[resource]
+script = ExtResource("1_fntr1")
+id = "fighter"
+class_name_display = "Fighter"
+description = "Combatente versátil, treinado no uso de diferentes armas corpo a corpo e capaz de utilizar escudos para aumentar sua proteção."
+attack_power = 2
+allowed_weapon_categories = Array[int]([0, 1, 5, 4])
+allowed_acessory_categories = Array[int]([0, 1])
+metadata/_custom_type_script = "uid://n311dqw34x2g"

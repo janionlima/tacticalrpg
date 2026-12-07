@@ -127,26 +127,19 @@ func _ready() -> void:
 	revive_button.pressed.connect(_on_revive_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	
-	party_inventory.add_item("short_sword")
+	party_inventory.add_item("short_sword", 2)
 	party_inventory.add_item("long_bow")
-	party_inventory.add_item("apprentice_staff")	
+	party_inventory.add_item("apprentice_staff")
+	party_inventory.add_item("strength_ring")
+	party_inventory.add_item("steel_shield")
+		
+	units[0].set_initial_class("fighter")
+	units[2].set_initial_class("mage")
+	units[3].set_initial_class("archer")
 	
 	units[0].equip_weapon("short_sword", party_inventory)
 	units[2].equip_weapon("apprentice_staff", party_inventory)
-	units[3].equip_weapon("long_bow", party_inventory)
-	
-	party_inventory.add_item("long_bow")
-	units[1].equip_weapon("long_bow", party_inventory)
-	
-	print("--- Dano físico ---")
-	print("Aldric -> Goblin: ", units[0].calculate_attack_damage(units[1]))
-	print("Aldric -> Elara: ", units[0].calculate_attack_damage(units[2]))
-	
-	print("--- Dano mágico ---")
-	print("Elara -> Goblin: ", units[2].calculate_attack_damage(units[1]))
-	print("Elara -> Aldric: ", units[2].calculate_attack_damage(units[0]))
-	
-	
+	units[3].equip_weapon("long_bow", party_inventory)	
 	
 
 func _on_revive_button_pressed() -> void:
@@ -490,7 +483,7 @@ func _unhandled_input(event: InputEvent) -> void:
 							#unidade pode se deslocar até lá?
 							var distance = grid_distance(current_cell, cell)
 							
-							if distance > 3:
+							if distance > unit.get_movement_range():
 								print("Destino fora do alcance do movimento!")
 							elif is_cell_occupied(cell):
 								print("Esta célula já está ocupada!")
@@ -538,16 +531,17 @@ func is_cell_in_movement_range(cell: Vector2i) -> bool:
 	if selected_unit_index == -1:
 		return false
 	
-	if units[selected_unit_index].has_moved:
+	var unit = units[selected_unit_index]
+	
+	if unit.has_moved:
 		return false
 	
-	if units[selected_unit_index].has_acted:
+	if unit.has_acted:
 		return false
 	
-	var unit_cell: Vector2i = units[selected_unit_index].cell
-	var distance = grid_distance(unit_cell, cell)
+	var distance = grid_distance(unit.cell, cell)
 	
-	return distance <= 3
+	return distance <= unit.get_movement_range()
 	
 func draw_movement_range() -> void:
 	if selected_unit_index == -1:
@@ -697,7 +691,7 @@ func find_best_move(enemy: Unit, target_cell: Vector2i) -> Vector2i:
 		for y in range(MAP_HEIGHT):
 			var candidate_cell := Vector2i(x, y)
 			
-			if is_cell_occupied(candidate_cell) or grid_distance(origin, candidate_cell) > 3:
+			if is_cell_occupied(candidate_cell) or grid_distance(origin, candidate_cell) > enemy.get_movement_range():
 				continue
 			
 			var candidate_distance := grid_distance(candidate_cell, target_cell)

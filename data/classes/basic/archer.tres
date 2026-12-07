@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://s13xejjma5qb"]
+
+[ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_bjj87"]
+
+[resource]
+script = ExtResource("1_bjj87")
+id = "archer"
+class_name_display = "Archer"
+description = "Combatente especializado em ataques físicos à distância, utilizando sua destreza para atingir adversários com precisão."
+movement_range = 4
+attack_power = 1
+allowed_weapon_categories = Array[int]([3, 4])
+allowed_acessory_categories = Array[int]([0, 2])
+metadata/_custom_type_script = "uid://n311dqw34x2g"
