@@ -99,6 +99,13 @@ var party_inventory: Inventory = Inventory.new()
 @onready var turn_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/TurnLabel
 @onready var revive_button: Button = $CanvasLayer/UnitInfoPanel/InfoVBox/ReviveButton
 @onready var attack_button: Button = $CanvasLayer/UnitInfoPanel/InfoVBox/AttackButton
+@onready var class_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassLabel
+@onready var mp_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/MPLabel
+@onready var weapon_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/WeaponLabel
+@onready var attack_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/AttackRangeLabel
+@onready var movement_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/MovementRangeLabel
+@onready var class_power_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassPowerLabel
+@onready var attributes_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/AttributesLabel
 
 func _draw() -> void:
 	draw_battlefield()
@@ -380,6 +387,25 @@ func draw_attack_range() -> void:
 			1.0
 		)
 
+func format_attack_range(unit: Unit) -> String:
+	var min_range = unit.get_min_attack_range()
+	var max_range = unit.get_max_attack_range()
+	
+	if min_range == max_range:
+		return str(min_range)
+	return "%d - %d" % [min_range, max_range]
+
+func format_unit_attributes(unit: Unit) -> String:
+	return ("STR: %d | MAG: %d | VIT: %d\nDEF: %d | RES: %d\nDEX: %d | SPD: %d" % [
+		unit.get_attribute(Unit.ATTRIBUTE_STR),
+		unit.get_attribute(Unit.ATTRIBUTE_MAG),
+		unit.get_attribute(Unit.ATTRIBUTE_VIT),
+		unit.get_attribute(Unit.ATTRIBUTE_DEF),
+		unit.get_attribute(Unit.ATTRIBUTE_RES),
+		unit.get_attribute(Unit.ATTRIBUTE_DEX),
+		unit.get_attribute(Unit.ATTRIBUTE_SPD)
+	])
+
 func _unhandled_input(event: InputEvent) -> void:
 	if battle_ended:
 		return
@@ -502,6 +528,13 @@ func update_unit_info(unit_index: int = -1):
 		name_label.text = "Nenhuma unidade"
 		team_label.text = "Equipe: —"
 		hp_label.text = "HP: —"
+		class_label.text = ""
+		mp_label.text = ""
+		weapon_label.text = ""
+		attack_range_label.text = ""
+		movement_range_label.text = ""
+		class_power_label.text = ""
+		attributes_label.text = ""
 		return
 	
 	var unit = units[index_to_display]
@@ -518,6 +551,14 @@ func update_unit_info(unit_index: int = -1):
 			team_label.text = "Equipe: Desconhecida"
 	
 	hp_label.text = "HP: %d / %d" % [unit.hp, unit.max_hp	]
+	
+	class_label.text = "Classe: " + unit.get_class_display_name()
+	mp_label.text = "MP: %d / %d" % [unit.mp, unit.max_mp]
+	weapon_label.text = "Arma: " + unit.get_weapon_display_name()
+	attack_range_label.text = "Alcance: " + format_attack_range(unit)
+	movement_range_label.text = "Movimentação: %d" % unit.get_movement_range()
+	class_power_label.text = "Poder da classe: %d" % unit.get_class_attack_power()
+	attributes_label.text = format_unit_attributes(unit)
 
 func update_turn_info() -> void:
 	if current_turn_team == Team.ALLIES:
