@@ -32,7 +32,16 @@ text = "TURNO DOS ALIADOS"
 layout_mode = 2
 text = "Nenhuma Unidade"
 
+[node name="GlobalLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1172572310]
+layout_mode = 2
+
 [node name="ClassLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1393822055]
+layout_mode = 2
+
+[node name="ClassLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1375303041]
+layout_mode = 2
+
+[node name="ExperienceLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1751814773]
 layout_mode = 2
 
 [node name="TeamLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=656940082]
@@ -63,7 +72,7 @@ layout_mode = 2
 
 [node name="NewTurnButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1603495957]
 layout_mode = 2
-text = "Novo Turno"
+text = "Finalizar Turno"
 
 [node name="AttackButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=546346173]
 layout_mode = 2
@@ -71,4 +80,4 @@ text = "Atacar"
 
 [node name="ReviveButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1132385494]
 layout_mode = 2
-text = "Ressuscitar Aldric"
+text = "Ressuscitar Unidade"

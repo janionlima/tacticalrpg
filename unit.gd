@@ -51,6 +51,10 @@ var mp: int
 #Classe
 var current_class: UnitClass = null
 
+#Progressão
+var experience: int = 0
+var class_levels: Dictionary[String, int] = {}
+
 var max_hp: int:
 	get:
 		return 10 + (get_attribute(ATTRIBUTE_VIT) * 2)
@@ -69,6 +73,13 @@ var incapacitation_turns: int = 0
 #Equipamento
 var equipped_weapon: Weapon = null
 var equipped_accessories: Array[Accessory] = []
+
+var global_level: int:
+	get:
+		var total: int = 0
+		for level in class_levels.values():
+			total += level
+		return total
 
 #Construtor
 func _init(
@@ -435,6 +446,7 @@ func set_initial_class(class_id: String) -> bool:
 		return false
 	
 	current_class = unit_class
+	class_levels[class_id] = 1
 	
 	return true
 
@@ -481,3 +493,46 @@ func get_movement_range() -> int:
 		return DEFAULT_MOVEMENT_RANGE
 	
 	return current_class.movement_range
+
+func get_class_level(class_id: String) -> int:
+	return class_levels.get(class_id, 0)
+
+func get_current_class_level() -> int:
+	if not has_class():
+		return 0
+	
+	return get_class_level(get_class_id())
+
+func get_required_experience() -> int:
+	return ExperienceSystem.get_required_experience(global_level)
+
+func get_remaining_experience() -> int:
+	return maxi(0, get_required_experience() - experience)
+
+func _level_up() -> void:
+	var class_id = get_class_id()
+	class_levels[class_id] = get_current_class_level() +1
+
+func gain_experience(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	
+	if not has_class():
+		return 0
+	
+	var required_xp: int = get_required_experience()
+	
+	if required_xp <= 0:
+		return 0
+	
+	experience += amount
+	
+	var levels_gained: int = 0
+	
+	while required_xp > 0 and experience >= required_xp:
+		experience -= required_xp
+		_level_up()
+		levels_gained += 1
+		required_xp = get_required_experience()
+	
+	return levels_gained

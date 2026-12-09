@@ -1,8 +1,10 @@
 # RPG Tático — Sistema de classes e progressão
 
-**Revisão:** 2.2 — 06/12/2026  
+**Revisão:** 2.3 — 08/12/2026  
 **Tipo:** documento de design (GDD)  
-**Referência:** `RPG_Tatico_Sistema_de_Classes_v2_1.pdf` e decisões posteriores registradas na conversa do projeto.
+**Referência:** revisão Markdown 2.2, `RPG_Tatico_Sistema_de_Classes_v2_1.pdf` e decisões recuperadas das conversas de implementação de 07–08/12/2026.
+
+**Nota de rastreabilidade:** os estados de implementação abaixo refletem as validações relatadas nas conversas do projeto; o código-fonte do protótipo não foi inspecionado nesta revisão.
 
 ## 1. Escopo e estados de decisão
 
@@ -12,6 +14,8 @@ Este documento consolida as definições do sistema de classes e progressão de 
 - **Provisório:** conceito adotado, com parâmetros ou detalhes ainda não fechados.
 - **Em avaliação:** sugestão sem confirmação explícita.
 - **Descartado:** não integra o catálogo atual.
+
+- **Validado no protótipo:** comportamento implementado e relatado como validado pelo autor nas conversas de desenvolvimento; não equivale a uma nova execução de testes nesta revisão.
 
 A aprovação de uma classe não implica a aprovação de todas as suas habilidades, origens ou requisitos. Os nomes das classes são escritos em inglês; as descrições, em português. Witch / Wizard é contabilizada como uma única classe; suas variantes nominais ainda não foram definidas.
 
@@ -25,6 +29,7 @@ A aprovação de uma classe não implica a aprovação de todas as suas habilida
 
 ### 2.1. Princípios consolidados
 
+- Unidades podem existir sem classe. O catálogo evolutivo aplica-se a unidades que possuem classe; unidades sem classe não ganham XP nem evoluem pelo sistema de experiência.
 - A árvore é parcialmente convergente: diferentes classes de origem podem alcançar uma mesma classe de destino.
 - A evolução é definitiva. Cada personagem percorre um caminho exclusivo, sem retornar às classes anteriores para seguir outros ramos.
 - A trajetória preserva os atributos acumulados e as habilidades efetivamente aprendidas.
@@ -185,6 +190,23 @@ Battlesmith repara elementos existentes; a criação de novos elementos pelo For
 - Cataphract → Warden; Horse Archer → Ranger; Arcane Archer → Spellbow.
 - Arcane Blademaster / Spellblade: conceito deslocado do estágio III para o estágio II, com origens em validação.
 
+### 5.4. Integração das classes às unidades — validação de 07/12/2026
+
+A integração inicial das classes foi validada no protótipo. A unidade pode possuir uma classe ou permanecer sem classe; portanto, classe não é requisito para a existência de uma unidade de combate.
+
+| Aspecto | Comportamento registrado na implementação |
+| --- | --- |
+| Classe inicial | `set_initial_class()` atribui a classe inicial no nível 1; não deve ser usado para trocar uma classe já atribuída. |
+| Histórico | Os níveis são registrados por classe, e `global_level` é calculado pela soma desses níveis. |
+| Equipamento | A classe define as categorias permitidas de armas e acessórios. Unidades sem classe não sofrem essas restrições de categoria. |
+| Movimento | A classe define a capacidade de movimento; o padrão relatado para unidades sem classe é 3. |
+| Poder de ataque | A integração descrita utiliza `attack_power` definido pela classe. |
+| Sem classe | É uma condição válida; a unidade não acumula XP nem progride por level-up. |
+
+Cenário de validação relatado: Aldric (Fighter), Elara (Mage), Ziro (Archer) e Goblin (sem classe). Esses personagens são exemplos do protótipo, não regras de exclusividade de classe ou raça.
+
+A aplicação dos crescimentos permanentes de atributos, bônus, habilidades e promoções permanece como trabalho de módulos posteriores. Os valores de movimento e ataque e as listas concretas de categorias não constituem balanceamento definitivo de todas as classes. O método de atribuição inicial não substitui o futuro mecanismo de promoção.
+
 ## 6. Progressão do personagem
 
 ### 6.1. Regras consolidadas
@@ -197,11 +219,15 @@ A experiência (XP) pertence ao personagem, não à classe. A exigência de expe
 - O personagem pode subir de nível durante a batalha.
 - A progressão deve privilegiar a aquisição de XP por turnos de combate.
 - Ataques bem-sucedidos concedem recompensa superior; ataques malsucedidos também concedem experiência.
-- O modelo de crescimento de XP aprovado é a curva progressiva global denominada polinomial no projeto.
+- O modelo de crescimento de XP aprovado é uma curva polinomial quadrática global.
+- A experiência excedente é preservada depois de cada subida de nível; uma única aquisição pode conceder múltiplos níveis.
+- Aquisições de XP iguais a zero ou negativas são ignoradas.
+- Unidades sem classe não acumulam XP nem sobem de nível.
+- A atribuição da primeira classe inicializa seu nível em 1. Essa regra não define o nível inicial de uma promoção posterior.
 
 ### 6.2. Premissas de crescimento e habilidades
 
-Mantêm-se as premissas anteriores do projeto, sujeitas à validação no protótipo:
+Mantêm-se as premissas anteriores do projeto. O cálculo de nível e a integração inicial das classes foram validados; a aplicação completa de atributos, habilidades e promoções permanece pendente:
 
 - Cada classe possui tabela própria de crescimento de atributos; os ganhos são permanentes e cumulativos.
 - Habilidades disponibilizadas em um nível são aprendidas no seguinte; habilidades aprendidas anteriormente podem ser equipadas após a promoção.
@@ -218,68 +244,113 @@ O momento da promoção altera a trajetória de atributos e habilidades, mas nã
 | Fighter 10 + Berserker 1 | 11 | 12 |
 | Fighter 5 + Warrior 6 | 11 | 12 |
 
-Todos exigem o mesmo requisito total de XP para o nível seguinte (considerando a mesma curva). O XP que ainda falta depende do progresso individual já acumulado no nível atual. Os atributos e habilidades podem diferir. Estes exemplos ilustram a equivalência matemática, sem determinar os níveis mínimos de promoção.
+Todos exigem 400 XP para alcançar o nível global 12 pela curva atual. O XP que ainda falta depende do progresso individual já acumulado no nível atual. Os atributos e habilidades podem diferir. Estes exemplos ilustram a equivalência matemática, sem determinar os níveis mínimos de promoção.
 
-### 6.4. Curva de experiência
+### 6.4. Curva de experiência — quadrática
 
-**Modelo aprovado:** crescimento progressivo global, denominado polinomial no projeto.
-
-**Parametrização experimental (não definitiva):**
+**Modelo e coeficientes adotados em 07/12/2026:** a exigência de XP é determinada por um polinômio de segundo grau, com coeficientes iniciais `a = 2`, `b = 10` e `c = 100`. Esses coeficientes foram aceitos para o protótipo, podendo ser revistos em balanceamento futuro.
 
 ```text
-XP(N) = arredondar(100 + 15 × (N − 1)^1,35)
+XP(L) = 2 × (L − 1)² + 10 × (L − 1) + 100
 ```
 
-Em notação de código, a potência é `(N - 1) ** 1.35`. `N` é o nível global atual, a partir de 1. O resultado é o requisito para alcançar `N + 1`, não o XP histórico total. O total desde o nível 1 até o nível alvo é a soma dos requisitos individuais anteriores. Os valores 100, 15 e 1,35 ainda dependem de balanceamento. Em sentido matemático estrito, a parametrização com expoente fracionário é uma função de potência, não um polinômio.
+Em código: `2 * (L - 1) ** 2 + 10 * (L - 1) + 100`.
+
+`L` é o nível global atual de uma unidade com classe (a partir de 1). O resultado inteiro é a quantidade exigida para alcançar `L + 1`, não a experiência histórica total nem o saldo atual. O requisito é o mesmo para qualquer combinação de classes de igual nível global. O total histórico necessário para chegar a determinado nível é a soma dos requisitos anteriores.
 
 | Nível atual | Próximo nível | XP exigido | XP total desde nível 1 até o próximo nível |
 | ---: | ---: | ---: | ---: |
 | 1 | 2 | 100 | 100 |
-| 5 | 6 | 197 | 716 |
-| 10 | 11 | 391 | 2.262 |
-| 11 | 12 | 436 | 2.698 |
-| 20 | 21 | 899 | 8.861 |
-| 30 | 31 | 1.514 | 21.157 |
-| 40 | 41 | 2.209 | 40.058 |
-| 60 | 61 | 3.788 | 100.435 |
+| 2 | 3 | 112 | 212 |
+| 5 | 6 | 172 | 660 |
+| 10 | 11 | 352 | 2.020 |
+| 11 | 12 | 400 | 2.420 |
+| 15 | 16 | 632 | 4.580 |
+| 20 | 21 | 1.012 | 8.840 |
+| 25 | 26 | 1.492 | 15.300 |
+| 30 | 31 | 2.072 | 24.460 |
+| 40 | 41 | 3.532 | 52.880 |
+| 50 | 51 | 5.392 | 98.100 |
+| 60 | 61 | 7.652 | 164.120 |
 
-Os valores são simulações, não limites de nível definidos. A curva precisa ser calibrada em conjunto com a quantidade de batalhas, turnos e XP concedido por ação.
+A tabela foi recalculada a partir da fórmula vigente. Os níveis apresentados são exemplos, não limites de progressão aprovados. A fórmula experimental da revisão anterior (`100 + 15 × (L − 1)^1,35`) foi substituída e não deve ser usada para novos cálculos.
+
+### 6.5. Aquisição de XP e subida de nível — comportamento validado
+
+Em 08/12/2026, conforme registro da conversa de implementação, foi validado o comportamento de `gain_experience()`:
+
+- Recebe uma quantidade de XP; valores não positivos são ignorados.
+- Não acumula XP em unidades sem classe.
+- Soma a quantidade recebida ao saldo de XP do nível atual.
+- Quando o saldo é suficiente, consome o requisito do nível global atual e executa `_level_up()`, que aumenta o nível da classe atual em 1. O nível global passa a refletir esse incremento pela soma do histórico.
+- Recalcula o requisito com o novo nível global e repete a operação enquanto houver saldo suficiente.
+- Preserva a experiência restante e retorna a quantidade de níveis conquistados.
+
+Pseudocódigo ilustrativo do contrato (não transcrição do código-fonte):
+
+```text
+gain_experience(amount):
+    se amount <= 0 ou unidade sem classe:
+        retornar 0
+    xp_atual += amount
+    niveis_ganhos = 0
+    enquanto xp_atual >= XP(global_level):
+        xp_atual -= XP(global_level)
+        _level_up()  # incrementa o nível da classe atual
+        niveis_ganhos += 1
+    retornar niveis_ganhos
+```
+
+Exemplos de verificação matemática, considerando a curva atual:
+
+| Estado inicial | XP recebido | Níveis ganhos | Estado final |
+| --- | ---: | ---: | --- |
+| Fighter 1, saldo 90 | 25 | 1 | Fighter 2, saldo 15 |
+| Fighter 1, saldo 0 | 350 | 3 | Fighter 4, saldo 10 |
+| Fighter 10 + Berserker 1, saldo 390 | 30 | 1 | Fighter 10 + Berserker 2, saldo 20 |
+| Unidade sem classe | 100 | 0 | Sem classe; sem aquisição de XP |
+| Unidade com classe | 0 ou valor negativo | 0 | Sem alteração |
+
+Os exemplos demonstram o contrato de XP e não pressupõem a implementação de ganhos de atributos ou desbloqueio de habilidades a cada nível. A concessão efetiva de XP pelas ações de combate é uma etapa separada do método já validado.
 
 ## 7. Experiência em combate
 
-### 7.1. Direção de design
+### 7.1. Direção de design consolidada
 
-Valorizar participação ativa e exercício da função tática, sem limitar o desenvolvimento ao golpe final. Classes de suporte, proteção e utilidade devem poder acompanhar as ofensivas; a contabilização específica de suas ações e reações permanece em avaliação.
+Valorizar a participação ativa durante os turnos de combate e o exercício da função tática, sem restringir o desenvolvimento ao golpe final. Ataques bem-sucedidos devem render mais XP do que ataques malsucedidos, mas ambos permitem progredir. A subida de nível pode ocorrer durante a batalha. A distribuição exata de XP pelas ações ainda não foi consolidada.
 
-### 7.2. Distribuição experimental
+### 7.2. Proposta mais recente — XP por ação completa
 
-Modelo candidato: `XP = (P + A + R) × D`, onde P é participação, A é ação, R é recompensa por resultado/mérito e D é um multiplicador de dificuldade ou diferença de nível. A fórmula e os valores seguintes não foram aprovados como definitivos.
+Após a validação de `gain_experience()`, foi proposta uma distribuição por ação concluída, em vez de conceder experiência a cada golpe individual ou simplesmente por permanecer em um turno. Esta tabela é a proposta de trabalho mais recente recuperada; seus valores e critérios **ainda não foram aprovados explicitamente**.
 
-| Ação ou resultado | XP ilustrativo |
+| Ação ou resultado | XP proposto |
 | --- | ---: |
-| Participação ativa | 3 |
-| Tentativa de ataque | 5 |
-| Acerto | +5 |
-| Crítico | +2 |
-| Eliminação | +5 |
-| Suporte efetivo, proteção ou reparo | 10 |
-| Aplicação de condição negativa | 10 |
-| Falha ao aplicar condição negativa | 5 |
-| Ação relevante para a missão | 10 |
+| Ataque malsucedido | 15 |
+| Ataque bem-sucedido | 20 |
+| Incapacitação de adversário | +10 |
+| Cura, buff ou debuff | 20 |
+| Ressurreição | 30 |
+| Uso de consumível | 20 |
+| Movimento | 0 |
+| Contra-ataque | 0 |
+| Golpe adicional decorrente de SPD | 0 adicional |
+| Encerrar turno | 0 |
 
-Exemplos com participação ativa e sem multiplicador: ataque errado = 8 XP; acerto = 13 XP; crítico acertado = 15 XP; acerto com eliminação = 18 XP; suporte efetivo = 13 XP. Para suporte e condições, os valores são tratados como recompensa da ação completa, não somados ao valor de tentativa de ataque.
+A intenção é contabilizar uma ação completa uma vez, sem multiplicar XP pelo número de golpes adicionais. Um ataque bem-sucedido que incapacita o adversário corresponderia a 30 XP na proposta. A integração com o fluxo de combate e o momento de concessão ainda precisam ser definidos/validados.
 
-### 7.3. Reações, suporte e prevenção de exploração — em avaliação
+### 7.3. Pontos de balanceamento ainda em avaliação
 
-- Reconhecer ações fora do turno próprio: interceptações, contra-ataques, interrupção de movimento e absorção de dano por barreiras.
-- Reconhecer cura efetiva, buffs úteis, proteção e reparos, sem exigir dano ou eliminação.
-- Avaliar limite de XP reativo por rodada.
-- Evitar XP por inatividade, cura de unidade com HP completo, reparo de estrutura intacta ou reaplicação de buff sem efeito adicional.
-- Evitar multiplicação desproporcional de XP por invocações, sem penalizar estratégias defensivas legítimas.
-- Considerar diferenças de nível e dificuldade da missão; para suporte, a referência de nível da missão foi sugerida.
-- Avaliar escalonamento de XP absoluto ao longo da campanha, para compensar parcialmente o crescimento do requisito global.
+- Definir critérios para ações com múltiplos alvos, falhas de suporte, incapacitações múltiplas, críticos e ações especiais.
+- Definir recompensas por proteção, interceptação, interrupção de movimento, reparos, objetivos de missão e outras ações não contempladas na tabela mais recente.
+- Evitar exploração por inatividade, cura sem dano, reparos desnecessários, buffs sem benefício e invocações, sem penalizar estratégias defensivas legítimas.
+- Avaliar escalonamento dos ganhos de XP pela dificuldade da campanha ou diferença de nível, tendo em vista a curva quadrática.
+- Calibrar o ritmo de progressão em função dos turnos efetivamente jogados e da duração das batalhas.
 
-Multiplicadores ilustrativos discutidos: +5 níveis do adversário = 150%; +3 = 130%; mesmo nível = 100%; −3 = 70%; −5 = 50%. Não constituem fórmula aprovada. A estimativa inicial de 8–10 turnos por nível surgiu no contexto de XP fixo e não é uma regra do modelo progressivo escolhido.
+A proposta mais recente não concede XP adicional a contra-ataques; isso difere da proposta anterior de recompensar reações. A contabilização de outras reações continua em discussão. Não se deve aplicar simultaneamente a tabela antiga e a nova.
+
+### 7.4. Histórico de propostas (não vigentes como regra)
+
+A revisão 2.2 registrava o modelo candidato `XP = (P + A + R) × D`, com 3 XP por participação, 5 por tentativa de ataque, bônus de 5 por acerto, 2 por crítico e 5 por eliminação; suporte, proteção, reparo, aplicação de condição negativa e ação de missão recebiam 10, e falha de condição negativa, 5. Também foram sugeridos multiplicadores por diferença de nível (50% a 150%), recompensas reativas e limites por rodada. Esses valores não foram aprovados e não integram a tabela candidata atual. A estimativa de 8–10 turnos por nível pertencia à hipótese antiga de 100 XP fixos, não à curva atual.
 
 ## 8. Promoções e desbloqueios
 
@@ -308,9 +379,12 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - [ ] Definir as origens das classes supremas, incluindo o ramo Archer para Dread Knight.
 - [ ] Definir a identidade mecânica que diferencia Warlord de Bard.
 - [ ] Definir níveis máximos global e por classe, níveis mínimos de promoção e inicialização da nova classe.
-- [ ] Definir tratamento de excedentes de XP, ritmo de campanha, curva numérica e recompensas por turno.
+- [x] Adotar a curva quadrática global com coeficientes iniciais 2, 10 e 100.
+- [x] Validar integração inicial das classes, histórico por classe e suporte a unidades sem classe.
+- [x] Validar preservação de XP excedente, múltiplas subidas de nível e descarte de valores não positivos.
+- [ ] Validar a tabela de XP por ação completa e sua integração ao combate; calibrar ritmo da campanha e coeficientes da curva.
 - [ ] Definir contabilização de suporte, reações, invocações e medidas contra exploração.
-- [ ] Validar tabelas de atributos, habilidades, custos, equipamentos e regras de aprendizado no protótipo.
+- [ ] Implementar e validar ganhos permanentes de atributos, habilidades, promoções, custos e regras de aprendizado; balancear categorias e valores de equipamento e movimento.
 - [ ] Definir transições entre unidades montadas, aéreas e de infantaria.
 - [ ] Implementar e balancear escudos, invocações, metamorfose, reações e deslocamento forçado.
 - [ ] Definir integridade, destruição, reparação e construção de estruturas e máquinas de guerra.
@@ -325,3 +399,5 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - PDF v2.1: revisão de acurácia, distinção de estados de aprovação e conferência de cálculos.
 - Guia visual: síntese em nove slides das decisões e conceitos do sistema; não substitui o detalhamento deste documento.
 - Markdown v2.2: consolidação textual para versionamento no diretório `docs/`, com árvore Mermaid, catálogo, parâmetros experimentais e pendências. Nenhuma nova regra de gameplay foi aprovada por esta revisão.
+
+- Markdown v2.3 — 08/12/2026: atualização da integração de classes, unidades sem classe, curva quadrática, contrato de `gain_experience()` e proposta mais recente de XP por ação; preservação da árvore e das pendências não resolvidas.

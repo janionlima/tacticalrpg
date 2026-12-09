@@ -23,6 +23,13 @@ enum ActionMode{
 	REVIVE
 }
 
+enum AttackResult {
+	MISSED,
+	NO_DAMAGE,
+	DAMAGED,
+	INCAPACITATED
+}
+
 var current_turn_team:Team = Team.ALLIES
 var current_action_mode:ActionMode = ActionMode.NONE
 
@@ -106,6 +113,9 @@ var party_inventory: Inventory = Inventory.new()
 @onready var movement_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/MovementRangeLabel
 @onready var class_power_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassPowerLabel
 @onready var attributes_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/AttributesLabel
+@onready var global_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/GlobalLevelLabel
+@onready var class_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassLevelLabel
+@onready var experience_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ExperienceLabel
 
 func _draw() -> void:
 	draw_battlefield()
@@ -146,7 +156,9 @@ func _ready() -> void:
 	
 	units[0].equip_weapon("short_sword", party_inventory)
 	units[2].equip_weapon("apprentice_staff", party_inventory)
-	units[3].equip_weapon("long_bow", party_inventory)	
+	units[3].equip_weapon("long_bow", party_inventory)
+	units[1].equip_weapon("short_sword", party_inventory)
+	
 	
 
 func _on_revive_button_pressed() -> void:
@@ -477,8 +489,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif grid_distance(units[selected_unit_index].cell, units[clicked_unit_index].cell) != 1:
 						print("Unidade incapacitada fora do alcance da ressurreição!")
 					else:
-						revive_unit(clicked_unit_index)
-						units[selected_unit_index].has_acted = true
+						var caster = units[selected_unit_index]
+						if revive_unit(clicked_unit_index):
+							caster.has_acted = true
+							award_experience(caster, ExperienceSystem.SUCCESSFUL_ACTION_XP)
+						
 						current_action_mode = ActionMode.NONE
 				#MODO NORMAL: seleção e movimentação
 				else:
@@ -535,6 +550,9 @@ func update_unit_info(unit_index: int = -1):
 		movement_range_label.text = ""
 		class_power_label.text = ""
 		attributes_label.text = ""
+		global_level_label.text = ""
+		class_level_label.text = ""
+		experience_label.text = ""
 		return
 	
 	var unit = units[index_to_display]
@@ -559,6 +577,18 @@ func update_unit_info(unit_index: int = -1):
 	movement_range_label.text = "Movimentação: %d" % unit.get_movement_range()
 	class_power_label.text = "Poder da classe: %d" % unit.get_class_attack_power()
 	attributes_label.text = format_unit_attributes(unit)
+	
+	if unit.has_class():
+		global_level_label.text = "Nível Global: %d" % unit.global_level
+		class_level_label.text = "Nível de Classe: %d" % unit.get_current_class_level()
+		experience_label.text = "XP: %d / %d" % [
+			unit.experience,
+			unit.get_required_experience()
+		]
+	else:
+		global_level_label.text = "Nível Global: -"
+		class_level_label.text = "Nível de classe: -"
+		experience_label.text = "XP: -"
 
 func update_turn_info() -> void:
 	if current_turn_team == Team.ALLIES:
@@ -761,24 +791,30 @@ func attack(attacker_index:int, target_index: int) -> void:
 	if not can_attack(attacker, target):
 		return
 	
-	#Ataque inicial	
-	resolve_attack_damage(attacker_index, target_index)
+	#Ataque inicial		
+	var attacker_result: AttackResult = resolve_attack_damage(attacker_index, target_index)
+	var defender_result: AttackResult = AttackResult.MISSED
 	
 	#Contra-ataque
 	if is_unit_active(target_index) and can_attack(target, attacker):
 		if roll_to_counterattack():
 			counterattack_performed = true
 			print(target.unit_name, " realizou um contra-ataque!")
-			resolve_attack_damage(target_index, attacker_index)
+			defender_result = resolve_attack_damage(target_index, attacker_index)
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
 		if attacker.has_speed_advantage(target):
 			print(attacker.unit_name, " realizou um ataque adicional!")
-			resolve_attack_damage(attacker_index, target_index)
+			attacker_result = merge_attack_results(attacker_index, target_index)			
 		elif counterattack_performed and target.has_speed_advantage(attacker):
 			print(target.unit_name, " realizou um ataque adicional!")
-			resolve_attack_damage(target_index, attacker_index)
+			defender_result = merge_attack_results(defender_result, resolve_attack_damage(target_index, attacker_index))
+	
+	#Distribuição de experiência
+	award_attack_experience(attacker, attacker_result)
+	if counterattack_performed:
+		award_attack_experience(target, defender_result, true)
 	
 	#finalização do combate
 	update_unit_info(target_index)
@@ -794,18 +830,19 @@ func is_incapacitated(unit_index: int) -> bool:
 func is_unit_active(unit_index: int) -> bool:
 	return is_alive(unit_index) and not is_incapacitated(unit_index)
 
-func revive_unit(unit_index: int) -> void:
+func revive_unit(unit_index: int) -> bool:
 	if not is_alive(unit_index):
 		print("Esta unidade morreu definitivamente!")
-		return
+		return false
 	
 	if not is_incapacitated(unit_index):
 		print("Esta unidade não está incapacitada!")
-		return
+		return false
 	
 	var unit = units[unit_index]
 	var healing_amount = ceili(unit.max_hp * 0.5)
-	var recovered_hp = unit.heal(healing_amount)	
+	var recovered_hp = unit.heal(healing_amount)
+		
 	unit.is_incapacitated = false
 	unit.incapacitation_turns = 0
 	
@@ -820,6 +857,7 @@ func revive_unit(unit_index: int) -> void:
 	
 	update_unit_info(unit_index)
 	queue_redraw()
+	return true
 
 func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
 	var hit_chance = attacker.get_hit_chance(defender)
@@ -832,13 +870,18 @@ func roll_to_counterattack()-> bool:
 	return roll <= COUNTERATTACK_CHANCE
 
 
-func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
+func resolve_attack_damage(attacker_index: int, target_index: int) -> AttackResult:
 	var attacker = units[attacker_index]
 	var target = units[target_index]
+	var result : AttackResult = AttackResult.MISSED
 	
 	if roll_to_hit(attacker, target):
 		var damage = attacker.calculate_attack_damage(target)
 		var damage_applied = target.take_damage(damage)
+		if damage_applied > 0:
+			result = AttackResult.DAMAGED
+		else:
+			result = AttackResult.NO_DAMAGE
 		
 		print(
 			attacker.unit_name,
@@ -852,6 +895,7 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
 		if target.hp == 0 and not is_incapacitated(target_index):
 			target.is_incapacitated = true
 			target.incapacitation_turns = INCAPACITATION_LIMIT
+			result = AttackResult.INCAPACITATED
 			
 			print(target.unit_name, " foi incapacitado!")
 			print(
@@ -873,6 +917,7 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> void:
 		target.hp,
 		" HP."
 	)
+	return result
 
 func get_attack_range_cells(unit: Unit) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
@@ -886,6 +931,51 @@ func get_attack_range_cells(unit: Unit) -> Array[Vector2i]:
 				cells.append(cell)
 	
 	return cells
+
+func merge_attack_results(
+	first_result: AttackResult,
+	second_result: AttackResult
+) -> AttackResult:
+	if second_result > first_result:
+		return second_result
+	return first_result
+
+func award_attack_experience(
+	unit: Unit,
+	result: AttackResult,
+	is_counterattack: bool = false
+) -> void:
+	if not unit.has_class():
+		return
+	
+	var successful:bool = (
+		result == AttackResult.DAMAGED
+		or result == AttackResult.INCAPACITATED
+	)
+	
+	var incapacitated_target: bool = (
+		result == AttackResult.INCAPACITATED
+	)
+	
+	var reward = ExperienceSystem.calculate_attack_experience(
+		successful,
+		incapacitated_target,
+		is_counterattack
+	)
+	award_experience(unit, reward)
+
+func award_experience(unit: Unit, reward: int) -> void:
+	if not unit.has_class():
+		return
+	
+	if reward <= 0:
+		return
+	
+	var levels_gained = unit.gain_experience(reward)
+	print(unit.unit_name, " recebeu ", reward, " XP!")
+	
+	if levels_gained > 0:
+		print(unit.unit_name, " subiu ", levels_gained, " níveis! Nível atual: ", unit.global_level )
 
 func check_game_over()-> void:
 	var active_allies = 0
