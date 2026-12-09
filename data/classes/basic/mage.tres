@@ -1,6 +1,52 @@
 [gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://bsb58fcvq2lr2"]
 
+[ext_resource type="Script" uid="uid://cqxwsv8hpkyq5" path="res://classLevelData.gd" id="1_0cg03"]
 [ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_02fmb"]
+
+[sub_resource type="Resource" id="Resource_bkn0f"]
+script = ExtResource("1_0cg03")
+attribute_bonuses = Dictionary[String, int]({
+"MAG": 2,
+"RES": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_s0fk0"]
+script = ExtResource("1_0cg03")
+level = 2
+attribute_bonuses = Dictionary[String, int]({
+"DEX": 1,
+"MAG": 1,
+"RES": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_ynqb5"]
+script = ExtResource("1_0cg03")
+level = 3
+attribute_bonuses = Dictionary[String, int]({
+"MAG": 1,
+"RES": 1,
+"VIT": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_ljeon"]
+script = ExtResource("1_0cg03")
+level = 4
+attribute_bonuses = Dictionary[String, int]({
+"MAG": 3
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_ocysr"]
+script = ExtResource("1_0cg03")
+level = 5
+attribute_bonuses = Dictionary[String, int]({
+"RES": 2,
+"SPD": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [resource]
 script = ExtResource("1_02fmb")
@@ -11,4 +57,5 @@ movement_range = 2
 attack_power = 3
 allowed_weapon_categories = Array[int]([6, 7])
 allowed_acessory_categories = Array[int]([0, 3])
+level_progression = Array[ExtResource("1_0cg03")]([SubResource("Resource_bkn0f"), SubResource("Resource_s0fk0"), SubResource("Resource_ynqb5"), SubResource("Resource_ljeon"), SubResource("Resource_ocysr")])
 metadata/_custom_type_script = "uid://n311dqw34x2g"

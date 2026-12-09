@@ -159,6 +159,11 @@ func _ready() -> void:
 	units[3].equip_weapon("long_bow", party_inventory)
 	units[1].equip_weapon("short_sword", party_inventory)
 	
+	var aldric = units[0]
+	var elara = units[2]
+	aldric.take_damage(9)
+	elara.spend_mp(6)
+	
 	
 
 func _on_revive_button_pressed() -> void:

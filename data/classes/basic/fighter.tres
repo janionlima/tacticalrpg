@@ -1,6 +1,52 @@
 [gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://be5t11y65i8ss"]
 
 [ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_fntr1"]
+[ext_resource type="Script" uid="uid://cqxwsv8hpkyq5" path="res://classLevelData.gd" id="1_vrpdv"]
+
+[sub_resource type="Resource" id="Resource_0xm2m"]
+script = ExtResource("1_vrpdv")
+attribute_bonuses = Dictionary[String, int]({
+"STR": 2,
+"VIT": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_h2yge"]
+script = ExtResource("1_vrpdv")
+level = 2
+attribute_bonuses = Dictionary[String, int]({
+"DEF": 1,
+"STR": 1,
+"VIT": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_1bvp3"]
+script = ExtResource("1_vrpdv")
+level = 3
+attribute_bonuses = Dictionary[String, int]({
+"DEF": 2,
+"DEX": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_lquwl"]
+script = ExtResource("1_vrpdv")
+level = 4
+attribute_bonuses = Dictionary[String, int]({
+"STR": 3
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
+
+[sub_resource type="Resource" id="Resource_7mycd"]
+script = ExtResource("1_vrpdv")
+level = 5
+attribute_bonuses = Dictionary[String, int]({
+"RES": 1,
+"SPD": 1,
+"VIT": 1
+})
+metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [resource]
 script = ExtResource("1_fntr1")
@@ -10,4 +56,5 @@ description = "Combatente versátil, treinado no uso de diferentes armas corpo a
 attack_power = 2
 allowed_weapon_categories = Array[int]([0, 1, 5, 4])
 allowed_acessory_categories = Array[int]([0, 1])
+level_progression = Array[ExtResource("1_vrpdv")]([SubResource("Resource_0xm2m"), SubResource("Resource_h2yge"), SubResource("Resource_1bvp3"), SubResource("Resource_lquwl"), SubResource("Resource_7mycd")])
 metadata/_custom_type_script = "uid://n311dqw34x2g"

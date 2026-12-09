@@ -445,8 +445,14 @@ func set_initial_class(class_id: String) -> bool:
 	if unit_class == null:
 		return false
 	
+	var previous_max_hp: int = max_hp
+	var previous_max_mp: int = max_mp
+	
 	current_class = unit_class
 	class_levels[class_id] = 1
+	_apply_class_level_bonuses(1)
+	
+	synchronize_resources(previous_max_hp, previous_max_mp)
 	
 	return true
 
@@ -510,8 +516,13 @@ func get_remaining_experience() -> int:
 	return maxi(0, get_required_experience() - experience)
 
 func _level_up() -> void:
+	var previous_max_hp: int = max_hp
+	var previous_max_mp: int = max_mp
+	
 	var class_id = get_class_id()
 	class_levels[class_id] = get_current_class_level() +1
+	_apply_class_level_bonuses(get_current_class_level())
+	_synchronize_progression_resources(previous_max_hp, previous_max_mp)
 
 func gain_experience(amount: int) -> int:
 	if amount <= 0:
@@ -536,3 +547,36 @@ func gain_experience(amount: int) -> int:
 		required_xp = get_required_experience()
 	
 	return levels_gained
+
+func _apply_class_level_bonuses(level: int) -> void:
+	if not has_class():
+		return
+	
+	var level_data = current_class.get_level_data(level)
+	
+	if level_data == null:
+		return
+	
+	for attribute in level_data.attribute_bonuses:
+		if not progression_bonuses.has(attribute):
+			push_warning("Atributo de progressão inválido: " + attribute)
+			continue
+		
+		progression_bonuses[attribute] += (
+			level_data.get_attribute_bonus(attribute)
+		)
+
+func _synchronize_progression_resources(
+	previous_max_hp: int,
+	previous_max_mp: int
+)-> void:
+	var hp_difference: int = max_hp - previous_max_hp
+	var mp_difference: int = max_mp - previous_max_mp
+	
+	if hp > 0:
+		hp += hp_difference
+	
+	mp += mp_difference
+	
+	hp = clampi(hp, 0, max_hp)
+	mp = clampi(mp, 0, max_mp)
