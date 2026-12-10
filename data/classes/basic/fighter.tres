@@ -28,6 +28,7 @@ attribute_bonuses = Dictionary[String, int]({
 "DEF": 2,
 "DEX": 1
 })
+unlocked_skill_ids = Array[String](["power_strike"])
 metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [sub_resource type="Resource" id="Resource_lquwl"]
@@ -46,6 +47,7 @@ attribute_bonuses = Dictionary[String, int]({
 "SPD": 1,
 "VIT": 1
 })
+learned_skill_ids = Array[String](["power_strike"])
 metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [resource]

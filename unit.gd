@@ -81,6 +81,8 @@ var global_level: int:
 			total += level
 		return total
 
+var learned_skills: Array[String] = []
+
 #Construtor
 func _init(
 	unit_id: String,
@@ -450,7 +452,7 @@ func set_initial_class(class_id: String) -> bool:
 	
 	current_class = unit_class
 	class_levels[class_id] = 1
-	_apply_class_level_bonuses(1)
+	_apply_class_level_rewards(1)
 	
 	synchronize_resources(previous_max_hp, previous_max_mp)
 	
@@ -521,7 +523,7 @@ func _level_up() -> void:
 	
 	var class_id = get_class_id()
 	class_levels[class_id] = get_current_class_level() +1
-	_apply_class_level_bonuses(get_current_class_level())
+	_apply_class_level_rewards(get_current_class_level())
 	_synchronize_progression_resources(previous_max_hp, previous_max_mp)
 
 func gain_experience(amount: int) -> int:
@@ -580,3 +582,62 @@ func _synchronize_progression_resources(
 	
 	hp = clampi(hp, 0, max_hp)
 	mp = clampi(mp, 0, max_mp)
+
+func has_learned_skill(skill_id: String) -> bool:
+	return learned_skills.has(skill_id)
+
+func _learn_skill(skill_id: String) -> bool:
+	if not SkillDatabase.has_skill(skill_id):
+		push_warning("Habilidade inexistente: " + skill_id)
+		return false
+	
+	if has_learned_skill(skill_id):
+		return false
+	
+	learned_skills.append(skill_id)
+	
+	var skill = SkillDatabase.get_skill(skill_id)
+	print(unit_name, " aprendeu permanentemente ", skill.skill_name, "!")
+	
+	return true
+
+func _apply_class_level_skills(level: int) -> void:
+	if not has_class():
+		return
+	
+	var level_data = current_class.get_level_data(level)
+	
+	if level_data == null:
+		return
+	
+	for skill_id in level_data.learned_skill_ids:
+		_learn_skill(skill_id)
+
+func _apply_class_level_rewards(level: int) -> void:
+	_apply_class_level_bonuses(level)
+	_apply_class_level_skills(level)
+
+func get_unlocked_skill_ids() -> Array[String]:
+	if not has_class():
+		return []
+	
+	return current_class.get_unlocked_skills_ids(
+		get_current_class_level()
+	)
+
+func get_learned_skill_ids() -> Array[String]:
+	return learned_skills.duplicate()
+
+func get_accessible_skill_ids() -> Array[String]:
+	var skill_ids: Array[String] = get_learned_skill_ids()
+	
+	for skill_id in get_unlocked_skill_ids():
+		if not SkillDatabase.has_skill(skill_id):
+			continue
+		if not skill_ids.has(skill_id):
+			skill_ids.append(skill_id)
+	
+	return skill_ids
+
+func has_access_to_skill(skill_id: String) -> bool:
+	return get_accessible_skill_ids().has(skill_id)

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://bucu3ckdfi42o"]
+
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="1_2mox0"]
+
+[resource]
+script = ExtResource("1_2mox0")
+id = "power_strike"
+skill_name = "Power Strike"
+description = "Executa um ataque físico com poder superior ao de um ataque convencional."
+mp_cost = 2
+range_type = 1
+requires_weapon = true
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

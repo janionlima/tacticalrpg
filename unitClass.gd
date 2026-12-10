@@ -42,3 +42,19 @@ func get_level_data(level: int) -> ClassLevelData:
 			return level_data
 	
 	return null
+
+func get_unlocked_skills_ids(level: int) -> Array[String]:
+	var skill_ids: Array[String] = []
+	
+	for level_data in level_progression:
+		if level_data == null:
+			continue
+		
+		if level_data.level > level:
+			continue
+		
+		for skill_id in level_data.unlocked_skill_ids:
+			if not skill_ids.has(skill_id):
+				skill_ids.append(skill_id)
+	
+	return skill_ids

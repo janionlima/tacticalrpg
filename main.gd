@@ -161,10 +161,32 @@ func _ready() -> void:
 	
 	var aldric = units[0]
 	var elara = units[2]
-	aldric.take_damage(9)
-	elara.spend_mp(6)
+	var ziro = units[3]
 	
+	var power_strike = SkillDatabase.get_skill("power_strike")
+	var precise_shot = SkillDatabase.get_skill("precise_shot")
+	var fireball = SkillDatabase.get_skill("fireball")
 	
+	print("--- Requisitos de equipamentos ---")
+	print(
+		"Aldric - Power Strike: ",
+		SkillSystem.validate_equipment_requirements(aldric, power_strike) == SkillSystem.SkillUseResult.SUCCESS
+	)
+	print(
+		"Aldric - Precise Shot: ",
+		SkillSystem.validate_equipment_requirements(aldric, precise_shot) == SkillSystem.SkillUseResult.SUCCESS
+	)
+	print(
+		"Ziro - Precise Shot: ",
+		SkillSystem.validate_equipment_requirements(ziro, precise_shot) == SkillSystem.SkillUseResult.SUCCESS
+	)
+	print("--- Alcance das Habilidades ---")
+	for distance in range(1,5):
+		print("Distância ", distance,
+		" | Power Strike: ", SkillSystem.is_skill_range_valid(aldric, power_strike, distance),
+		" | Precise Shot: ",SkillSystem.is_skill_range_valid(ziro, precise_shot, distance),
+		" | Fireball: ",SkillSystem.is_skill_range_valid(elara, fireball, distance)
+		)
 
 func _on_revive_button_pressed() -> void:
 	if battle_ended:

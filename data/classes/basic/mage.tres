@@ -9,6 +9,7 @@ attribute_bonuses = Dictionary[String, int]({
 "MAG": 2,
 "RES": 1
 })
+unlocked_skill_ids = Array[String](["fireball"])
 metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [sub_resource type="Resource" id="Resource_s0fk0"]
@@ -29,6 +30,7 @@ attribute_bonuses = Dictionary[String, int]({
 "RES": 1,
 "VIT": 1
 })
+learned_skill_ids = Array[String](["fireball"])
 metadata/_custom_type_script = "uid://cqxwsv8hpkyq5"
 
 [sub_resource type="Resource" id="Resource_ljeon"]

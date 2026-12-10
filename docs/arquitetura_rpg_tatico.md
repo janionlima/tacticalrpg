@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 06/12/2026
+> **Última consolidação:** 09/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -68,24 +68,10 @@ autorização explícita para o escopo correspondente. Atualizações futuras de
 
 A cena raiz é `Main`, do tipo `Node2D`, com o script `main.gd`.
 
-Estrutura atual da interface:
-
-``` text
-Main
-└── CanvasLayer
-    └── UnitInfoPanel (PanelContainer)
-        └── InfoVBox (VBoxContainer)
-            ├── TurnLabel
-            ├── NameLabel
-            ├── TeamLabel
-            ├── HPLabel
-            ├── NewTurnButton
-            ├── AttackButton
-            └── ReviveButton
-```
-
-Os botões estão dentro de `InfoVBox`. O painel de informações fica no
-canto superior direito.
+O painel `UnitInfoPanel` fica no `CanvasLayer`. Ele exibe turno, nome,
+equipe, classe, nível global, nível de classe, experiência, HP e MP, arma,
+alcances de ataque e movimento, poder de classe e atributos. Os botões de
+turno, ataque e ressurreição também ficam no painel.
 
 ### 3.2. Grade e coordenadas
 
@@ -145,8 +131,8 @@ máximos derivados e estados de turno e de vida. A equipe é armazenada como
 inteiro porque o enum `Team` está no script principal.
 
 O construtor recebe identificador, nome, equipe e posição, com atributos
-iniciais e valores atuais de HP e MP opcionais. O histórico de classes, a
-progressão completa e as habilidades aprendidas e equipadas seguem planejados.
+iniciais e valores atuais de HP e MP opcionais. A unidade também guarda a classe atual, níveis por classe e XP. Promoções
+e repertório de habilidades seguem planejados.
 
 ### 3.5. Inspeção por hover
 
@@ -205,8 +191,8 @@ Regras atuais:
 
 ### 4.4. Movimentação
 
-O alcance de movimentação atual é de até 3 células, utilizando distância
-Manhattan.
+O alcance de movimentação vem da classe, com padrão de 3 células para
+unidades sem classe. A distância é Manhattan.
 
 A movimentação é bloqueada quando:
 
@@ -499,7 +485,7 @@ Os coeficientes são configurados por arma em `damage_scaling`, podem somar
 mais ou menos de 100% e são aplicados antes de um único arredondamento.
 `damage_type` determina a mitigação, com DEF para físico e RES para
 mágico. Escalonamento, tipo e alcance são independentes. O poder de
-classe tem valor padrão zero. O dano aplicado é limitado ao HP restante.
+classe vem de `attack_power`, com zero para unidades sem classe. O dano aplicado é limitado ao HP restante.
 
 Ataques convencionais compartilham as regras de acerto, contra-ataque
 e follow-up, e dispensam MP. Habilidades mágicas poderão ter custos de MP
@@ -610,7 +596,8 @@ validados em batalha. O Goblin recebeu um arco temporário para o teste.
 
 O catálogo, as operações de equipamento e os bônus de acessórios foram
 validados no console. O alcance das armas está integrado à batalha.
-As permissões por classe seguem planejadas.
+As permissões por categoria já são aplicadas ao equipar. A revalidação
+na promoção fica para a implementação da troca de classe.
 
 ### 9.1. Espaços e permissões por classe
 
@@ -719,141 +706,102 @@ usando MP. A aplicação dos consumíveis ainda precisa ser implementada.
 
 ------------------------------------------------------------------------
 
-## 10. Classes e progressão
+## 10. Classes, progressão e habilidades
 
-### 10.1. Evolução de classes
+O protótipo carrega `Fighter`, `Archer` e `Mage` como Resources.
+Aldric, Ziro e Elara começam nessas classes, respectivamente. Cada
+definição fornece movimento, poder ofensivo e categorias de equipamentos
+permitidas. O [documento de classes e progressão](sistema_de_classes.md)
+detalha a árvore e seus requisitos em discussão.
 
-O sistema terá uma árvore de classes com ramificações definitivas.
+### 10.1. Nível global, nível de classe e promoção
 
-Exemplo conceitual:
+O nível global é a soma dos níveis no histórico de classes. A unidade
+acumula XP e sobe automaticamente na classe atual ao atingir o custo do
+próximo nível global. Uma concessão pode render vários níveis. A cada
+nível o custo é descontado e o excedente fica para o próximo.
 
--   Um Mago poderá evoluir para Sábio ou Necromante.
--   A escolha será permanente.
--   O personagem não poderá posteriormente escolher a ramificação
-    alternativa nem iniciar uma trilha de classe incompatível.
+A promoção é uma decisão do jogador, tomada fora da batalha. Subir de
+nível pode habilitar uma promoção sem executá-la. A promoção planejada
+preserva os níveis e bônus acumulados, inicia a nova classe no nível 1,
+concede seus benefícios iniciais e pode alterar os equipamentos
+permitidos. A evolução é permanente dentro dos caminhos da árvore.
+Requisitos, limites de classe e fluxo de promoção ainda serão definidos
+ou implementados.
 
-### 10.2. Nível global e níveis de classe
+### 10.2. Experiência no protótipo
 
-Cada personagem terá:
+A curva experimental é `100 + 10n + 2n²`, com `n = nível global − 1`.
+Uma unidade precisa ter classe para receber XP. A recompensa de combate
+é resolvida ao fim da troca, uma vez para quem iniciou e outra para
+quem efetivamente contra-atacou. Um follow-up deve contribuir com o
+melhor resultado dessa participação, sem gerar uma recompensa extra.
 
--   Um nível global.
--   Um nível individual para cada classe que tenha desenvolvido,
-    conforme o histórico de progressão.
+| Resultado | Ataque inicial | Contra-ataque |
+| --- | ---: | ---: |
+| Causou dano | 20 XP | 10 XP |
+| Errou ou causou zero de dano | 15 XP | 7 XP |
+| Incapacitação do alvo | +10 XP | +10 XP |
 
-O nível global será a soma dos níveis obtidos nas classes.
+A ressurreição bem-sucedida concede 20 XP a quem a executou. O XP de
+follow-up por SPD ainda requer validação específica. No código atual,
+o ramo de follow-up do atacante passa índices para a mesclagem de
+resultados, em vez de resolver o segundo golpe e combinar seu resultado.
 
-Exemplo:
+### 10.3. Crescimento determinístico e recursos
 
-``` text
-Guerreiro nível 4 + Paladino nível 1 = nível global 5
-```
+`ClassLevelData` define os bônus de um nível. Cada Resource de classe
+contém sua própria tabela, com dados iniciais para os níveis 1 a 5.
+O crescimento é determinístico e cada entrada pode concentrar ou
+distribuir os bônus. Três pontos são referência de balanceamento,
+com distribuição definida por nível. Ao adquirir o nível, os bônus
+são somados permanentemente, inclusive no nível 1 da classe.
 
-O nível global:
+A atribuição inicial da classe mantém cheios os recursos de uma unidade
+saudável que já estavam cheios. No level up, HP e MP atuais acompanham
+a diferença absoluta entre o novo máximo e o anterior, dentro dos
+limites válidos, preservando pontos de dano e MP gastos. HP zero
+permanece zero. A mesma regra foi proposta para a futura promoção.
+Trocas de equipamento continuam seguindo a seção 7.6.
 
--   Não será reiniciado ao trocar de classe.
--   Governará a progressão geral de experiência.
--   Servirá como referência para equilíbrio de encontros e dificuldade.
+### 10.4. Desbloqueio, aprendizado e uso de habilidades
 
-Cada classe terá sua própria tabela de progressão.
+A arquitetura foi aprovada e a implementação das habilidades é a
+próxima etapa do tutorial. Há três estados de aquisição.
 
-### 10.3. Progressão por classe
+- **Bloqueada.** A unidade ainda não tem acesso à habilidade.
+- **Desbloqueada.** A unidade pode usá-la em batalha enquanto a classe
+  atual a conceder.
+- **Aprendida.** A habilidade integra permanentemente o repertório da
+  unidade, inclusive após promoção.
 
-Cada nível de classe poderá conceder:
+Cada classe define seus próprios níveis de desbloqueio e aprendizado
+para uma habilidade. Esses níveis podem ser separados por vários
+níveis de classe. No exemplo ilustrativo, Power Strike é desbloqueada
+no nível 3 de Fighter e aprendida no nível 5. Se Aldric for promovido
+no nível 4, perde o acesso concedido por Fighter, salvo se a nova
+classe também o conceder. A partir do nível 5, ele conserva a habilidade.
 
--   Bônus em atributos.
--   Desbloqueio de habilidades.
--   Aprendizado permanente de habilidades.
--   Outros benefícios específicos da classe, futuramente.
-
-Nem todos os níveis precisam conceder os mesmos tipos de benefício. A
-progressão poderá alternar entre atributos e habilidades, seguindo a
-referência de tabelas de progressão de RPGs tradicionais.
-
-Ao evoluir para uma nova classe, o personagem começa automaticamente no
-nível 1 dessa classe e recebe os benefícios iniciais correspondentes.
-
-### 10.4. Habilidades: três estados
-
-As habilidades terão três estados distintos:
-
-1.  **Desbloqueada pela classe:** disponível para uso enquanto o
-    personagem estiver naquela classe, mas ainda não foi aprendida
-    permanentemente.
-2.  **Aprendida permanentemente:** permanece com o personagem mesmo
-    depois de mudar de classe.
-3.  **Equipável/equipada:** habilidades aprendidas que foram
-    selecionadas para uso em batalha, respeitando limites que serão
-    definidos posteriormente.
-
-Exemplo:
-
--   Arqueiro nível 1: Tiro Certeiro está desbloqueado, mas ainda não foi
-    aprendido permanentemente.
--   Arqueiro nível 2: aprende Tiro Certeiro e desbloqueia Tiro Rápido.
--   Arqueiro nível 3: aprende Tiro Rápido.
-
-Se o personagem mudar de classe antes do nível 3, conservará Tiro
-Certeiro caso já o tenha aprendido, mas não conservará Tiro Rápido como
-habilidade permanente se ainda não o aprendeu.
+O repertório reúne, por ID e sem duplicidade, as habilidades aprendidas
+e as desbloqueadas pela classe atual. A possibilidade de usar cada
+habilidade é calculada durante a batalha a partir de MP, equipamento,
+alcance, alvo, ação disponível e demais requisitos. Limites de
+habilidades equipadas seguem em aberto. A estrutura prevê habilidades
+ativas, passivas e de reação.
 
 ------------------------------------------------------------------------
 
-## 11. Arquitetura de scripts planejada
+## 11. Arquitetura de scripts
 
-A arquitetura conceitual aprovada separa os dados e responsabilidades:
-
-### `Unit.gd`
-
-Representa o personagem e seu estado.
-
-Responsabilidades previstas:
-
--   Identidade e equipe.
--   Posição e estado de batalha.
--   HP e MP atuais.
--   Atributos-base individuais.
--   Bônus acumulados de progressão.
--   Atributos efetivos.
--   Nível global e experiência.
--   Histórico e níveis de classe.
--   Habilidades aprendidas e equipadas.
--   Arma e acessórios equipados.
-
-### `UnitClass.gd`
-
-Representa a definição de uma classe.
-
-Responsabilidades previstas:
-
--   Nome e identificação da classe.
--   Movimento.
--   Alcance mínimo e máximo de ataque nas definições de classe previstas, com a integração de alcance das armas ao combate.
--   Categorias permitidas de armas e acessórios.
--   Armadura integrada à classe.
--   Tabela de progressão.
--   Benefícios por nível.
--   Habilidades desbloqueadas e aprendidas por nível.
--   Classes para as quais pode evoluir.
-
-### `Ability.gd`
-
-Representa a definição de uma habilidade.
-
-Responsabilidades previstas:
-
--   Identificação e nome.
--   Tipo e efeitos.
--   Alcance.
--   Custo de recurso, quando aplicável.
--   Regras de uso e condições.
-
-### `ClassDatabase.gd`
-
-Catálogo de definições de classes.
-
-### `AbilityDatabase.gd`
-
-Catálogo de definições de habilidades.
+| Componente | Responsabilidade |
+| --- | --- |
+| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP e bônus acumulados. Guardará os IDs das habilidades aprendidas. |
+| `unitClass.gd` | Resource de classe com identificação, estágio, movimento, poder, permissões de equipamento e tabela de progressão. |
+| `classDatabase.gd` | Autoload que carrega os Resources de classe de `res://data/classes/` e os indexa por ID. |
+| `classLevelData.gd` | Benefícios de um nível. A arquitetura de habilidades prevê registrar aqui eventos de desbloqueio e aprendizado. |
+| `experienceSystem.gd` | Curva de XP e cálculo de recompensas por resultado de combate. |
+| `Skill.gd` | Resource planejado para ID, nome, descrição, categoria, custo, alcance, alvos e efeitos. Uma definição pode ser compartilhada por várias classes. |
+| `SkillSystem.gd` | Validação de uso e resolução de efeitos, planejadas. |
 
 ### Estrutura de itens
 
@@ -913,23 +861,18 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 
 ### 13.1. Etapas concluídas no protótipo
 
-- Atributos-base, estrutura de bônus acumulados e HP e MP derivados.
-- Precisão, evasão, contra-ataque, follow-up e inspeção por hover.
-- Catálogo, quantidades e operações de equipamento com validação de mãos, espaços e escudos.
-- Modificadores de acessórios, sincronização de HP e MP e escalonamento por atributos.
-- Alcance visual e combate à distância para jogador e IA.
-- Cálculo unificado de dano físico e mágico, validado no console.
+- Equipamentos, atributos efetivos, alcance e dano físico e mágico.
+- Classes iniciais, restrições de equipamento, movimento e poder de classe.
+- Painel com dados de classe, atributos, níveis e XP.
+- Experiência em combate e ressurreição, subida automática de nível e crescimento determinístico.
+- Validação de múltiplos níveis acumulados e de HP zero durante o level up.
 
 ### 13.2. Próximas etapas
 
-1. Validar o cajado de Elara em batalha, incluindo contra-ataques e MP.
-2. Iniciar o sistema de classes com Resources e catálogo. A proposta inicial do tutorial é começar por `Warrior`, `Archer` e `Mage`, com permissões de equipamento, movimento e bônus de classe. Progressão e habilidades entram nas etapas seguintes. O [documento de classes e progressão](sistema_de_classes.md) detalha o design.
-3. Integrar o inventário coletivo à campanha e às recompensas.
-4. Implementar consumíveis, Suprimentos e suas interfaces.
-
-Validar cada etapa no Godot e preservar movimentação, turnos, seleção,
-incapacitação e encerramento da batalha. A lógica de inventário e equipamento
-pode ser verificada pelo console antes da interface.
+1. Implementar o Resource `Skill` e a aquisição por classe, com repertório permanente e validação de uso.
+2. Validar ataques adicionais por SPD e a consolidação de XP da troca. A revisão anterior também registrou a conferência do cajado de Elara em batalha, incluindo reação e MP.
+3. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
+4. Integrar inventário à campanha e implementar consumíveis, Suprimentos e as interfaces correspondentes.
 
 ------------------------------------------------------------------------
 
@@ -943,7 +886,7 @@ Resumo dos parâmetros aprovados para a primeira versão:
   Altura do mapa                              6 células
   Largura do tile                                 64 px
   Altura do tile                                  32 px
-  Alcance atual de movimentação               3 células
+  Alcance de movimento sem classe             3 células
   HP-base                                            10
   MP-base                                             0
   Precisão-base                                     80%
@@ -983,7 +926,7 @@ O protótipo já possui:
 -   Verificação de vitória e derrota.
 -   Interface básica de informações da unidade.
 
-O protótipo inclui equipamentos com modificadores de atributos, cálculo
-unificado de dano e combate à distância. O alcance foi validado em
-batalha, e o cálculo mágico foi validado no console. A confirmação do
-cajado de Elara em batalha precede a próxima etapa, o sistema de classes.
+O protótipo inclui classes iniciais, equipamento por categoria, níveis,
+experiência e progressão determinística de atributos. A arquitetura de
+habilidades está aprovada, com implementação a iniciar. Promoção e
+repertório de habilidades seguem planejados.

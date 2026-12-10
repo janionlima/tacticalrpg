@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://byxf53sexgc2h"]
+
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="1_cspcv"]
+
+[resource]
+script = ExtResource("1_cspcv")
+id = "precise_shot"
+skill_name = "Precise Shot"
+description = "Executa um disparo com maior probabilidade de atingir o adversário."
+mp_cost = 2
+range_type = 1
+requires_weapon = true
+required_weapon_categories = Array[int]([3])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"
