@@ -1,6 +1,18 @@
 [gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c3taap12kakpd"]
 
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_05m1d"]
 [ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="1_gv61n"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="2_kpg6q"]
+
+[sub_resource type="Resource" id="Resource_ig7tw"]
+script = ExtResource("2_kpg6q")
+damage_source = 1
+damage_type = 1
+base_power = 6
+attribute_scalling = Dictionary[String, float]({
+"MAG": 1.0
+})
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
 
 [resource]
 script = ExtResource("1_gv61n")
@@ -9,4 +21,5 @@ skill_name = "Fireball"
 description = "Conjura uma esfera de fogo que causa dano mágico ao adversário."
 mp_cost = 4
 max_range = 3
+effects = Array[ExtResource("1_05m1d")]([SubResource("Resource_ig7tw")])
 metadata/_custom_type_script = "uid://8edi2y7gttqi"

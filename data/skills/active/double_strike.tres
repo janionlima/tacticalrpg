@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://elblcaevftxl"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_t2xnc"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="2_1uj7j"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_epw30"]
+
+[sub_resource type="Resource" id="Resource_1uj7j"]
+script = ExtResource("2_1uj7j")
+damage_multiplier = 0.8
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
+
+[sub_resource type="Resource" id="Resource_s8kra"]
+script = ExtResource("2_1uj7j")
+damage_multiplier = 0.8
+execution_condition = 1
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
+
+[resource]
+script = ExtResource("2_epw30")
+id = "double_strike"
+skill_name = "Double Strike"
+description = "Executa dois ataques consecutivos. O segundo depende do sucesso do primeiro."
+mp_cost = 3
+range_type = 1
+requires_weapon = true
+required_weapon_categories = Array[int]([0, 4])
+effects = Array[ExtResource("1_t2xnc")]([SubResource("Resource_1uj7j"), SubResource("Resource_s8kra")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

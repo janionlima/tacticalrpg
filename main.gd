@@ -8,7 +8,6 @@ const TILE_HEIGHT = 32
 
 const MAP_ORIGIN = Vector2(480,75)
 
-const INCAPACITATION_LIMIT = 3
 const COUNTERATTACK_CHANCE = 50
 
 enum Team {
@@ -160,6 +159,7 @@ func _ready() -> void:
 	units[1].equip_weapon("short_sword", party_inventory)
 	
 	var aldric = units[0]
+	var goblin = units[1]
 	var elara = units[2]
 	var ziro = units[3]
 	
@@ -167,26 +167,52 @@ func _ready() -> void:
 	var precise_shot = SkillDatabase.get_skill("precise_shot")
 	var fireball = SkillDatabase.get_skill("fireball")
 	
-	print("--- Requisitos de equipamentos ---")
-	print(
-		"Aldric - Power Strike: ",
-		SkillSystem.validate_equipment_requirements(aldric, power_strike) == SkillSystem.SkillUseResult.SUCCESS
+	var test_target = Unit.new(
+		"test_target",
+		"Goblin de Teste",
+		Team.ENEMIES,
+		elara.cell + Vector2i(4,0)
 	)
+	
+	print("--- Experiência por habilidades ---")
+	#Cenário A: tentativa inválida
+	var invalid_result = SkillExecutionResult.new(SkillSystem.SkillUseResult.OUT_OF_RANGE)
 	print(
-		"Aldric - Precise Shot: ",
-		SkillSystem.validate_equipment_requirements(aldric, precise_shot) == SkillSystem.SkillUseResult.SUCCESS
+		"Tentativa inválida: ",
+		ExperienceSystem.calculate_skill_experience(invalid_result),
+		" XP"
 	)
+	#Preparando uma execução Válida
+	var execution_result = SkillExecutionResult.new(SkillSystem.SkillUseResult.SUCCESS)
+	execution_result.context = SkillExecutionContext.new(
+		elara, fireball, goblin
+	)
+	execution_result.action_consumed = true
+	execution_result.mp_spent = 4
+	
+	#Cenário B: habildiade errou
+	var effect_result = SkillEffectResult.new(SkillEffectResult.ResultType.MISSED)
+	execution_result.context.add_effect_result(effect_result)
 	print(
-		"Ziro - Precise Shot: ",
-		SkillSystem.validate_equipment_requirements(ziro, precise_shot) == SkillSystem.SkillUseResult.SUCCESS
+		"Habilidade sem sucesso: ",
+		ExperienceSystem.calculate_skill_experience(execution_result),
+		" XP"
 	)
-	print("--- Alcance das Habilidades ---")
-	for distance in range(1,5):
-		print("Distância ", distance,
-		" | Power Strike: ", SkillSystem.is_skill_range_valid(aldric, power_strike, distance),
-		" | Precise Shot: ",SkillSystem.is_skill_range_valid(ziro, precise_shot, distance),
-		" | Fireball: ",SkillSystem.is_skill_range_valid(elara, fireball, distance)
-		)
+	#Cenário C: Habilidade causou dano
+	effect_result.result_type = SkillEffectResult.ResultType.SUCCESS
+	effect_result.damage_applied = 11
+	print(
+		"Habilidade bem-sucedida: ",
+		ExperienceSystem.calculate_skill_experience(execution_result),
+		" XP"
+	)
+	#Cenário D: Habilidade incapacitou o adversário
+	effect_result.incapacitated_target = true
+	print(
+		"Habilidade com incapacitação: ",
+		ExperienceSystem.calculate_skill_experience(execution_result),
+		" XP"
+	)
 
 func _on_revive_button_pressed() -> void:
 	if battle_ended:
@@ -833,7 +859,10 @@ func attack(attacker_index:int, target_index: int) -> void:
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
 		if attacker.has_speed_advantage(target):
 			print(attacker.unit_name, " realizou um ataque adicional!")
-			attacker_result = merge_attack_results(attacker_index, target_index)			
+			attacker_result = merge_attack_results(
+				attacker_result,
+				resolve_attack_damage(attacker_index, target_index) 				
+				)			
 		elif counterattack_performed and target.has_speed_advantage(attacker):
 			print(target.unit_name, " realizou um ataque adicional!")
 			defender_result = merge_attack_results(defender_result, resolve_attack_damage(target_index, attacker_index))
@@ -855,7 +884,7 @@ func is_incapacitated(unit_index: int) -> bool:
 	return units[unit_index].is_incapacitated
 
 func is_unit_active(unit_index: int) -> bool:
-	return is_alive(unit_index) and not is_incapacitated(unit_index)
+	return units[unit_index].is_active()	
 
 func revive_unit(unit_index: int) -> bool:
 	if not is_alive(unit_index):
@@ -919,9 +948,7 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> AttackResu
 			" pontos de dano!"
 		)
 		
-		if target.hp == 0 and not is_incapacitated(target_index):
-			target.is_incapacitated = true
-			target.incapacitation_turns = INCAPACITATION_LIMIT
+		if damage_applied > 0 and target.is_incapacitated:
 			result = AttackResult.INCAPACITATED
 			
 			print(target.unit_name, " foi incapacitado!")
@@ -989,6 +1016,13 @@ func award_attack_experience(
 		incapacitated_target,
 		is_counterattack
 	)
+	award_experience(unit, reward)
+
+func award_skill_experience(
+	unit: Unit,
+	result: SkillExecutionResult
+) -> void:
+	var reward = ExperienceSystem.calculate_skill_experience(result)
 	award_experience(unit, reward)
 
 func award_experience(unit: Unit, reward: int) -> void:

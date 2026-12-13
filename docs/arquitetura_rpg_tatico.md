@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 09/12/2026
+> **Última consolidação:** 13/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -132,7 +132,7 @@ inteiro porque o enum `Team` está no script principal.
 
 O construtor recebe identificador, nome, equipe e posição, com atributos
 iniciais e valores atuais de HP e MP opcionais. A unidade também guarda a classe atual, níveis por classe e XP. Promoções
-e repertório de habilidades seguem planejados.
+seguem planejadas. A unidade já calcula o repertório de habilidades.
 
 ### 3.5. Inspeção por hover
 
@@ -766,8 +766,9 @@ Trocas de equipamento continuam seguindo a seção 7.6.
 
 ### 10.4. Desbloqueio, aprendizado e uso de habilidades
 
-A arquitetura foi aprovada e a implementação das habilidades é a
-próxima etapa do tutorial. Há três estados de aquisição.
+O catálogo, o desbloqueio por classe, o aprendizado permanente e o
+repertório sem duplicidades foram validados no console. Há três estados
+de aquisição.
 
 - **Bloqueada.** A unidade ainda não tem acesso à habilidade.
 - **Desbloqueada.** A unidade pode usá-la em batalha enquanto a classe
@@ -777,7 +778,7 @@ próxima etapa do tutorial. Há três estados de aquisição.
 
 Cada classe define seus próprios níveis de desbloqueio e aprendizado
 para uma habilidade. Esses níveis podem ser separados por vários
-níveis de classe. No exemplo ilustrativo, Power Strike é desbloqueada
+níveis de classe. Na configuração atual, Power Strike é desbloqueada
 no nível 3 de Fighter e aprendida no nível 5. Se Aldric for promovido
 no nível 4, perde o acesso concedido por Fighter, salvo se a nova
 classe também o conceder. A partir do nível 5, ele conserva a habilidade.
@@ -789,19 +790,109 @@ alcance, alvo, ação disponível e demais requisitos. Limites de
 habilidades equipadas seguem em aberto. A estrutura prevê habilidades
 ativas, passivas e de reação.
 
+| Habilidade | Classe | Desbloqueio | Aprendizado | MP | Alcance e equipamento |
+| --- | --- | ---: | ---: | ---: | --- |
+| Power Strike | Fighter | 3 | 5 | 2 | Alcance da arma, exige arma equipada |
+| Precise Shot | Archer | 2 | 4 | 2 | Alcance da arma, exige arco |
+| Fireball | Mage | 1 | 3 | 4 | Alcance fixo de 1–3 células, independente da arma |
+
+A tabela de classe registra os IDs nos níveis dos eventos. A consulta
+à classe atual acumula os desbloqueios até o nível vigente. Ao aplicar
+os benefícios de um nível, a unidade registra o aprendizado permanente.
+
+### 10.5. Validação de uso e alvos
+
+`SkillSystem` valida acesso à habilidade ativa, estado do executor,
+ação disponível, MP e requisitos próprios da habilidade. A definição
+pode exigir arma equipada, categorias específicas de arma ou escudo.
+O alcance usa distância Manhattan e limites inclusivos, fixos ou
+herdados da arma. A validação retorna um resultado que identifica
+o motivo de uma eventual recusa.
+
+Para alvos unitários, `SELF` seleciona o executor, `ALLY` inclui o
+executor se o alcance permitir, `ENEMY` exclui neutros e `ANY_UNIT`
+aceita unidades de qualquer equipe. O alvo precisa estar ativo, salvo
+quando a habilidade permite explicitamente atingir incapacitados.
+`EMPTY_CELL` e `ANY_CELL` estão definidos para a futura seleção de
+células. Os testes no console confirmaram as validações de uso,
+equipamento, alcance e alvo unitário.
+
+### 10.6. Efeitos compostos
+
+A arquitetura aprovada representa cada habilidade por uma lista
+ordenada de Resources `SkillEffect`. Cada efeito tem seu próprio
+destinatário, o alvo selecionado ou o executor. Pode rodar sempre ou
+depender do sucesso ou da falha do efeito imediatamente anterior.
+Mesmo um efeito incondicional verifica a elegibilidade do destinatário.
+
+As três habilidades já têm um `DamageEffect` configurado. Efeitos
+baseados na arma herdam seu escalonamento e tipo de dano. Efeitos
+independentes definem poder base, tipo e escalonamento próprios.
+Cada efeito pode exigir uma rolagem de acerto e configurar um
+modificador em pontos percentuais.
+
+- **Power Strike** usa um multiplicador de poder ofensivo de 1,5.
+- **Precise Shot** acrescenta 20 pontos percentuais à chance de acerto.
+- **Fireball** tem dano mágico independente, com poder base 6 e 100% de MAG.
+
+O cálculo soma o poder base do efeito à contribuição ofensiva. Para
+`WEAPON`, usa os atributos escalonados pela arma, seu poder e o poder da
+classe. Para `INDEPENDENT`, usa apenas os atributos escalonados pelo
+efeito. Aplica o multiplicador, arredonda para baixo e desconta DEF ou
+RES, com dano mínimo zero. Quando há rolagem, o modificador de precisão
+é somado à chance de acerto convencional, com limite final de 5% a 95%.
+Um efeito configurado sem rolagem tem acerto garantido.
+
+Cada uso cria um `SkillExecutionContext` com executor, habilidade e
+alvo selecionado. O contexto resolve o destinatário de cada efeito e
+acumula os resultados em ordem, permitindo consultar dano aplicado,
+HP restaurado, sucesso e indicação de incapacitação. O estado da
+execução fica no contexto, fora dos Resources compartilhados.
+
+| Resultado anterior | Efeito condicionado a sucesso | Efeito condicionado a falha |
+| --- | --- | --- |
+| `SUCCESS` | Executa | Ignora |
+| `MISSED`, `NO_EFFECT` ou `FAILED` | Ignora | Executa |
+| `SKIPPED` ou ausência de resultado anterior | Ignora | Ignora |
+
+O encadeamento registra um `SkillEffectResult` para cada entrada,
+inclusive quando a condição resulta em `SKIPPED`. O resolvedor
+central encaminha os efeitos pelo tipo e devolve `FAILED` para
+efeitos ausentes ou não reconhecidos.
+
+Os logs do tutorial confirmaram o contexto, o cálculo de dano e de
+precisão das três habilidades e a aplicação de dano não letal por
+Fireball, que reduziu o Goblin de 20 para 9 HP. O encadeamento já
+está no código e aguarda validação com Double Strike, uma habilidade
+temporária de teste. O resolvedor sinaliza HP zero no resultado.
+A atualização do estado de incapacitação na batalha ainda precisa
+ser integrada, assim como gasto de MP e ação, XP e interface.
+
+### 10.7. Habilidades em área
+
+A proposta futura separa o alcance de seleção, a área que determina as
+células atingidas e os efeitos aplicados às unidades. `SkillArea` é uma
+estrutura conceitual. Fogo amigo, acerto por alvo, dependências entre
+efeitos em área e XP para múltiplos alvos seguem em aberto. Fireball
+permanece de alvo único no protótipo inicial.
+
 ------------------------------------------------------------------------
 
 ## 11. Arquitetura de scripts
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP e bônus acumulados. Guardará os IDs das habilidades aprendidas. |
+| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados e IDs das habilidades aprendidas. |
 | `unitClass.gd` | Resource de classe com identificação, estágio, movimento, poder, permissões de equipamento e tabela de progressão. |
 | `classDatabase.gd` | Autoload que carrega os Resources de classe de `res://data/classes/` e os indexa por ID. |
-| `classLevelData.gd` | Benefícios de um nível. A arquitetura de habilidades prevê registrar aqui eventos de desbloqueio e aprendizado. |
+| `classLevelData.gd` | Benefícios de um nível, incluindo IDs de habilidades desbloqueadas e aprendidas. |
 | `experienceSystem.gd` | Curva de XP e cálculo de recompensas por resultado de combate. |
-| `Skill.gd` | Resource planejado para ID, nome, descrição, categoria, custo, alcance, alvos e efeitos. Uma definição pode ser compartilhada por várias classes. |
-| `SkillSystem.gd` | Validação de uso e resolução de efeitos, planejadas. |
+| `skill.gd` | Resource com categoria, custo, alcance, alvos, requisitos e efeitos. A definição pode ser compartilhada por várias classes. |
+| `skillDatabase.gd` | Autoload que carrega definições de `res://data/skills` e as indexa por ID. Inicializa entre `ItemDatabase` e `ClassDatabase`. |
+| `skillSystem.gd` | Validação de uso e alvos, cálculo e resolução de dano, e encadeamento dos efeitos. |
+| `skillEffect.gd` e `damageEffect.gd` | Resources que configuram destinatário, condição de execução e parâmetros de dano. |
+| `skillEffectResult.gd` | Resultado de um efeito, com estado, dano aplicado, recuperação de HP e indicação de incapacitação. |
+| `skillExecutionContext.gd` | Dados de uma execução e registro ordenado dos resultados dos efeitos. |
 
 ### Estrutura de itens
 
@@ -838,7 +929,7 @@ futuras:
 -   Resistências e fraquezas elementais.
 -   Modificadores de terreno para precisão e evasão.
 -   Buffs e debuffs.
--   Habilidades que alteram probabilidades ou ignoram evasão.
+-   Modificadores avançados de probabilidade e evasão.
 -   Regras avançadas de equipamentos.
 -   Balanceamento definitivo de dano, HP, MP e progressão.
 -   Economia e fórmulas definitivas de experiência.
@@ -866,13 +957,39 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 - Painel com dados de classe, atributos, níveis e XP.
 - Experiência em combate e ressurreição, subida automática de nível e crescimento determinístico.
 - Validação de múltiplos níveis acumulados e de HP zero durante o level up.
+- Catálogo de habilidades, desbloqueio, aprendizado e validação de uso e alvos.
+- Carregamento dos efeitos de dano, contexto de execução, cálculo de dano e precisão e resolução de dano não letal validados no console.
 
 ### 13.2. Próximas etapas
 
-1. Implementar o Resource `Skill` e a aquisição por classe, com repertório permanente e validação de uso.
-2. Validar ataques adicionais por SPD e a consolidação de XP da troca. A revisão anterior também registrou a conferência do cajado de Elara em batalha, incluindo reação e MP.
-3. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
-4. Integrar inventário à campanha e implementar consumíveis, Suprimentos e as interfaces correspondentes.
+1. Validar o encadeamento com Double Strike e implementar `HealEffect` para testar a composição de dano e cura.
+2. Integrar incapacitação, consumo de MP e ação, XP e interface ao uso de habilidades em batalha.
+3. Validar ataques adicionais por SPD e a consolidação de XP da troca. A revisão anterior também registrou a conferência do cajado de Elara em batalha, incluindo reação e MP.
+4. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
+5. Integrar inventário à campanha e implementar consumíveis, Suprimentos e as interfaces correspondentes.
+
+### 13.3. Marcos do protótipo V0.1
+
+O objetivo é testar se as decisões táticas e a progressão são divertidas
+em uma campanha curta, com interface funcional e recursos visuais
+provisórios. O ciclo jogável liga preparação do grupo, batalha,
+recompensas, progressão e seleção da próxima missão. A narrativa e o
+game design avançam em paralelo. A produção do jogo vem após a
+validação do protótipo.
+
+| Marco | Previsão de referência |
+| --- | --- |
+| Campo de batalha funcional | Dezembro de 2026 |
+| Desenvolvimento e gerenciamento de personagens | Janeiro de 2027 |
+| Campanha experimental | Janeiro de 2027 |
+| Protótipo integrado V0.1 | Fevereiro de 2027, com referência em 15/02/2027 |
+
+Após concluir as habilidades, o roteiro prevê efeitos em área e
+condições especiais, movimentação por caminhos com obstáculos e terreno,
+refinamento do combate e da IA, promoções e gerenciamento do grupo.
+Mapas configuráveis, objetivos, salvamento e carregamento conectam as
+missões. A campanha experimental serve para testar, corrigir e balancear
+as mecânicas antes da produção, com datas ajustáveis ao andamento.
 
 ------------------------------------------------------------------------
 
@@ -927,6 +1044,8 @@ O protótipo já possui:
 -   Interface básica de informações da unidade.
 
 O protótipo inclui classes iniciais, equipamento por categoria, níveis,
-experiência e progressão determinística de atributos. A arquitetura de
-habilidades está aprovada, com implementação a iniciar. Promoção e
-repertório de habilidades seguem planejados.
+experiência e progressão determinística de atributos. O catálogo, a
+aquisição e as validações de habilidades já foram exercitados no console.
+O cálculo e a resolução de dano não letal por habilidade foram
+validados no console. O encadeamento aguarda validação, seguido pela
+integração ao fluxo de batalha. A promoção segue planejada.

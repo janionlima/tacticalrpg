@@ -45,3 +45,18 @@ static func calculate_attack_experience(
 		reward += INCAPACITATION_BONUS_XP
 	
 	return reward
+
+static func calculate_skill_experience(
+	result: SkillExecutionResult
+) -> int:
+	if result == null:
+		return 0
+	
+	if not result.was_executed():
+		return 0
+	
+	return calculate_attack_experience(
+		result.has_successful_effect(),
+		result.context.has_incapacitated_target(),
+		false
+	)

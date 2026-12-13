@@ -53,3 +53,7 @@ enum RangeType {
 @export var required_weapon_categories: Array[Weapon.WeaponCategory] = []
 
 @export var requires_shield: bool = false
+
+@export_category("Effects")
+
+@export var effects: Array[SkillEffect] = []

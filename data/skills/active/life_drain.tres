@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://bt700mnw2q3fk"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_yop80"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="2_phnur"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_xjyhq"]
+[ext_resource type="Script" uid="uid://e5ub7s1rnk1o" path="res://healEffect.gd" id="3_obcj1"]
+
+[sub_resource type="Resource" id="Resource_phnur"]
+script = ExtResource("2_phnur")
+damage_source = 1
+damage_type = 1
+base_power = 4
+attribute_scalling = Dictionary[String, float]({
+"MAG": 1.0
+})
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
+
+[sub_resource type="Resource" id="Resource_obcj1"]
+script = ExtResource("3_obcj1")
+heal_source = 2
+effect_target = 1
+execution_condition = 1
+metadata/_custom_type_script = "uid://e5ub7s1rnk1o"
+
+[resource]
+script = ExtResource("2_xjyhq")
+id = "life_drain"
+skill_name = "Life Drain"
+description = "Causa dano mágico a um adversário e recupera HP equivalente a 50% do dano efetivamente aplicado."
+mp_cost = 5
+max_range = 3
+effects = Array[ExtResource("1_yop80")]([SubResource("Resource_phnur"), SubResource("Resource_obcj1")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

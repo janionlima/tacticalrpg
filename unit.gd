@@ -18,6 +18,7 @@ const ATTRIBUTE_SPD = "SPD"
 const FOLLOW_UP_SPD_THRESHOLD = 4
 const BASE_ACCESSORY_SLOTS = 2
 const DEFAULT_MOVEMENT_RANGE: int = 3
+const INCAPACITATION_LIMIT = 3
 
 #Atributos primários
 var base_attributes: Dictionary = {
@@ -118,11 +119,14 @@ func get_attribute(attribute: String) -> int:
 	
 
 func take_damage(amount: int) -> int:
-	if amount <= 0:
+	if amount <= 0 or not is_active():
 		return 0
 	
 	var actual_damage = mini(amount, hp)
 	hp -= actual_damage
+	
+	if hp == 0:
+		_incapacitated()
 	
 	return actual_damage
 
@@ -158,13 +162,14 @@ func restore_mp(amount: int) -> int:
 	return actual_restorarion
 
 func spend_mp(amount: int) -> bool:
-	if amount <= 0:
+	if amount < 0:
 		return false
 	
 	if mp < amount:
 		return false
 	
 	mp -= amount
+	
 	return true
 
 func get_accuracy() -> int:
@@ -641,3 +646,14 @@ func get_accessible_skill_ids() -> Array[String]:
 
 func has_access_to_skill(skill_id: String) -> bool:
 	return get_accessible_skill_ids().has(skill_id)
+
+func is_active() -> bool:
+	return(is_alive and not is_incapacitated and hp > 0)
+
+func _incapacitated() -> void:
+	if not is_alive or is_incapacitated:
+		return
+	
+	hp = 0
+	is_incapacitated = true
+	incapacitation_turns = INCAPACITATION_LIMIT
