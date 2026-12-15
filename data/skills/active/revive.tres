@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c6q7yr8v32jlb"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_tpccr"]
+[ext_resource type="Script" uid="uid://bufmahr1c76yv" path="res://reviveEffect.gd" id="2_o2vgv"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_xb4l4"]
+
+[sub_resource type="Resource" id="Resource_o2vgv"]
+script = ExtResource("2_o2vgv")
+metadata/_custom_type_script = "uid://bufmahr1c76yv"
+
+[resource]
+script = ExtResource("2_xb4l4")
+id = "revive"
+skill_name = "Revive"
+description = "Ressuscita um aliado incapacitado, restaurando 50% de seu HP máximo."
+mp_cost = 6
+target_type = 1
+can_target_incapacitated = true
+requires_incapacitated_target = true
+max_range = 2
+effects = Array[ExtResource("1_tpccr")]([SubResource("Resource_o2vgv")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

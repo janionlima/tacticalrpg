@@ -41,6 +41,8 @@ enum RangeType {
 
 @export var can_target_incapacitated: bool = false
 
+@export var requires_incapacitated_target: bool = false
+
 @export var range_type: RangeType = RangeType.FIXED
 
 @export_range(0,20) var min_range: int = 1

@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://b1eoqkqf2nvmw"]
 
 [ext_resource type="Script" uid="uid://ts63ck277mea" path="res://main.gd" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://by3l4s8loafbx" path="res://skillPanel.gd" id="2_0xm2m"]
 
 [node name="Main" type="Node2D" unique_id=786545253]
 script = ExtResource("1_ig7tw")
@@ -72,12 +73,60 @@ layout_mode = 2
 
 [node name="NewTurnButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1603495957]
 layout_mode = 2
-text = "Finalizar Turno"
+text = "Encerrar Turno"
 
-[node name="AttackButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=546346173]
+[node name="ActionPanel" type="PanelContainer" parent="CanvasLayer" unique_id=779451212]
+visible = false
+offset_right = 40.0
+offset_bottom = 40.0
+
+[node name="ActionVBox" type="VBoxContainer" parent="CanvasLayer/ActionPanel" unique_id=1856739531]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=3372058]
+layout_mode = 2
+text = "AÇÕES"
+
+[node name="AttackButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=546346173]
 layout_mode = 2
 text = "Atacar"
 
-[node name="ReviveButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1132385494]
+[node name="SkillButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1263813381]
 layout_mode = 2
-text = "Ressuscitar Unidade"
+text = "Habilidades"
+
+[node name="ItemsButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1324793579]
+layout_mode = 2
+text = "Itens"
+
+[node name="WaitButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1385361638]
+layout_mode = 2
+text = "Aguardar"
+
+[node name="SkillPanel" type="PanelContainer" parent="CanvasLayer" unique_id=688891222]
+visible = false
+custom_minimum_size = Vector2(250, 0)
+offset_right = 40.0
+offset_bottom = 40.0
+script = ExtResource("2_0xm2m")
+
+[node name="SkillVBox" type="VBoxContainer" parent="CanvasLayer/SkillPanel" unique_id=474651847]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="CanvasLayer/SkillPanel/SkillVBox" unique_id=742703779]
+layout_mode = 2
+text = "Habilidades"
+
+[node name="SkillScroll" type="ScrollContainer" parent="CanvasLayer/SkillPanel/SkillVBox" unique_id=936590615]
+custom_minimum_size = Vector2(0, 180)
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="SkillList" type="VBoxContainer" parent="CanvasLayer/SkillPanel/SkillVBox/SkillScroll" unique_id=1290198265]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CancelButton" type="Button" parent="CanvasLayer/SkillPanel/SkillVBox" unique_id=985165435]
+layout_mode = 2
+text = "Cancelar"

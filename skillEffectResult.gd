@@ -17,6 +17,7 @@ var mp_restored: int = 0
 
 var incapacitated_target: bool = false
 var message: String = ""
+var revived_target: bool = false
 
 func _init(
 	initial_result: ResultType = ResultType.NO_EFFECT

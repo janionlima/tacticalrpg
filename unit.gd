@@ -141,6 +141,25 @@ func heal(amount: int) -> int:
 	
 	return actual_healing
 
+func revive(amount: int) -> int:
+	if not is_alive:
+		return 0
+	
+	if not is_incapacitated:
+		return 0
+	
+	if amount <= 0:
+		return 0
+	
+	var restored_hp = heal(amount)
+	
+	if restored_hp <= 0:
+		return 0
+	
+	is_incapacitated = false
+	incapacitation_turns = 0
+	return restored_hp
+
 func synchronize_resources(previous_max_hp: int,previous_max_mp: int) -> void:
 	if hp > 0 and hp == previous_max_hp:
 		hp = max_hp

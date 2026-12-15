@@ -16,7 +16,8 @@ enum SkillUseResult {
 	INVALID_TARGET,
 	INVALID_TARGET_TYPE,
 	TARGET_INACTIVE,
-	OUT_OF_RANGE
+	OUT_OF_RANGE,
+	TARGET_NOT_INCAPACITATED
 }
 
 static func validate_skill_use(
@@ -149,10 +150,13 @@ static func validate_unit_target(
 	if not target.is_alive:
 		return SkillUseResult.TARGET_INACTIVE
 	
-	if target.is_incapacitated:
+	if skill.requires_incapacitated_target:
+		if not target.is_incapacitated:
+			return SkillUseResult.TARGET_NOT_INCAPACITATED
+	elif target.is_incapacitated:
 		if not skill.can_target_incapacitated:
 			return SkillUseResult.TARGET_INACTIVE
-	elif target.hp <= 0:
+	elif not target.is_active():
 		return SkillUseResult.TARGET_INACTIVE
 	
 	var distance: int = (
@@ -366,6 +370,8 @@ static func resolve_effect(
 		return resolve_damage_effect(context,effect)
 	elif effect is HealEffect:
 		return resolve_heal_effect(context, effect)
+	elif effect is ReviveEffect:
+		return resolve_revive_effect(context, effect)
 	
 	var result = SkillEffectResult.new(SkillEffectResult.ResultType.FAILED)
 	
@@ -378,6 +384,30 @@ static func resolve_skill_effects(
 	for effect in context.skill.effects:
 		var result = resolve_effect(context, effect)
 		context.add_effect_result(result)
+
+static func resolve_revive_effect(
+	context: SkillExecutionContext,
+	effect: ReviveEffect
+) -> SkillEffectResult:
+	var target = context.get_effect_target(effect)
+	if target == null:
+		return SkillEffectResult.new(SkillEffectResult.ResultType.FAILED)
+	
+	if not target.is_alive or not target.is_incapacitated:
+		return SkillEffectResult.new(SkillEffectResult.ResultType.FAILED)
+	
+	var heal_amount = ceili(target.max_hp * effect.hp_percentage)
+	var restored_hp = target.revive(heal_amount)
+	
+	if restored_hp <= 0:
+		return SkillEffectResult.new(SkillEffectResult.ResultType.NO_EFFECT)
+	
+	var result = SkillEffectResult.new(SkillEffectResult.ResultType.SUCCESS)
+	
+	result.hp_restored = restored_hp
+	result.revived_target = true
+	
+	return result
 
 static func execute_skill(
 	caster: Unit,
