@@ -2,9 +2,13 @@
 
 [ext_resource type="Script" uid="uid://ts63ck277mea" path="res://main.gd" id="1_ig7tw"]
 [ext_resource type="Script" uid="uid://by3l4s8loafbx" path="res://skillPanel.gd" id="2_0xm2m"]
+[ext_resource type="Script" uid="uid://dph0sca4n8cj5" path="res://battleLogPanel.gd" id="3_h2yge"]
+[ext_resource type="Script" uid="uid://b15p3cs00080g" path="res://battleNotificationPanel.gd" id="4_1bvp3"]
+[ext_resource type="Script" uid="uid://de3yb0l6y5v1u" path="res://battleResultPanel.gd" id="5_lquwl"]
 
 [node name="Main" type="Node2D" unique_id=786545253]
 script = ExtResource("1_ig7tw")
+main_menu_scene_path = "uid://cfuuuntrtq1mk"
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=1590773394]
 
@@ -71,8 +75,15 @@ layout_mode = 2
 [node name="AttributesLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=723836427]
 layout_mode = 2
 
+[node name="BattleLogButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=2061216009]
+layout_mode = 2
+tooltip_text = "Consultar o histórico de acontecimentos da batalha."
+toggle_mode = true
+text = "Registro de Combate"
+
 [node name="NewTurnButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1603495957]
 layout_mode = 2
+tooltip_text = "Encerrar Turno Atual da Equipe"
 text = "Encerrar Turno"
 
 [node name="ActionPanel" type="PanelContainer" parent="CanvasLayer" unique_id=779451212]
@@ -87,20 +98,30 @@ layout_mode = 2
 layout_mode = 2
 text = "AÇÕES"
 
+[node name="MoveButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=748599876]
+layout_mode = 2
+tooltip_text = "Movimentar uma unidade selecionada"
+disabled = true
+text = "Mover"
+
 [node name="AttackButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=546346173]
 layout_mode = 2
+tooltip_text = "Atacar unidade inimiga"
 text = "Atacar"
 
 [node name="SkillButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1263813381]
 layout_mode = 2
+tooltip_text = "Usar uma Habilidade"
 text = "Habilidades"
 
 [node name="ItemsButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1324793579]
 layout_mode = 2
+tooltip_text = "Usar um item"
 text = "Itens"
 
 [node name="WaitButton" type="Button" parent="CanvasLayer/ActionPanel/ActionVBox" unique_id=1385361638]
 layout_mode = 2
+tooltip_text = "Encerrar turno da unidade"
 text = "Aguardar"
 
 [node name="SkillPanel" type="PanelContainer" parent="CanvasLayer" unique_id=688891222]
@@ -130,3 +151,90 @@ size_flags_horizontal = 3
 [node name="CancelButton" type="Button" parent="CanvasLayer/SkillPanel/SkillVBox" unique_id=985165435]
 layout_mode = 2
 text = "Cancelar"
+
+[node name="BattleLogPanel" type="PanelContainer" parent="CanvasLayer" unique_id=1087472452]
+custom_minimum_size = Vector2(350, 120)
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -120.0
+offset_right = 350.0
+grow_vertical = 0
+script = ExtResource("3_h2yge")
+
+[node name="LogVBox" type="VBoxContainer" parent="CanvasLayer/BattleLogPanel" unique_id=570283773]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="CanvasLayer/BattleLogPanel/LogVBox" unique_id=952979240]
+layout_mode = 2
+text = "Registro de Combate"
+
+[node name="LogText" type="RichTextLabel" parent="CanvasLayer/BattleLogPanel/LogVBox" unique_id=1056813674]
+custom_minimum_size = Vector2(0, 90)
+layout_mode = 2
+bbcode_enabled = true
+scroll_following = true
+
+[node name="BattleNotificationPanel" type="PanelContainer" parent="CanvasLayer" unique_id=1919521376]
+visible = false
+custom_minimum_size = Vector2(400, 0)
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -200.0
+offset_right = 200.0
+offset_bottom = 40.0
+grow_horizontal = 2
+mouse_filter = 2
+script = ExtResource("4_1bvp3")
+
+[node name="NotificationText" type="RichTextLabel" parent="CanvasLayer/BattleNotificationPanel" unique_id=1722551631]
+layout_mode = 2
+mouse_filter = 2
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+
+[node name="NotificationTimer" type="Timer" parent="CanvasLayer/BattleNotificationPanel" unique_id=805308461]
+wait_time = 3.0
+one_shot = true
+
+[node name="BattleResultPanel" type="PanelContainer" parent="CanvasLayer" unique_id=1198817629]
+visible = false
+custom_minimum_size = Vector2(380, 220)
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -190.0
+offset_top = -110.0
+offset_right = 190.0
+offset_bottom = 110.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("5_lquwl")
+
+[node name="ResultVBox" type="VBoxContainer" parent="CanvasLayer/BattleResultPanel" unique_id=324719432]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="ResultTitleLabel" type="Label" parent="CanvasLayer/BattleResultPanel/ResultVBox" unique_id=541635452]
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+horizontal_alignment = 1
+
+[node name="ResultDescriptionLabel" type="Label" parent="CanvasLayer/BattleResultPanel/ResultVBox" unique_id=10416392]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="RetryButton" type="Button" parent="CanvasLayer/BattleResultPanel/ResultVBox" unique_id=1926612910]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "Jogar Novamente"
+
+[node name="MainMenuButton" type="Button" parent="CanvasLayer/BattleResultPanel/ResultVBox" unique_id=340559201]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+text = "Menu Principal"

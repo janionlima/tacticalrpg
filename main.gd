@@ -22,6 +22,7 @@ enum Team {
 
 enum ActionMode{
 	NONE,
+	MOVE,
 	ATTACK,
 	SKILL
 }
@@ -120,10 +121,12 @@ var party_inventory: Inventory = Inventory.new()
 @onready var global_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/GlobalLevelLabel
 @onready var class_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassLevelLabel
 @onready var experience_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ExperienceLabel
+@onready var battle_log_button: Button = $CanvasLayer/UnitInfoPanel/InfoVBox/BattleLogButton
 
 #UI do ActionPanel
 @onready var action_panel: PanelContainer = $CanvasLayer/ActionPanel
 @onready var action_title_label: Label = $CanvasLayer/ActionPanel/ActionVBox/Label
+@onready var move_button: Button = $CanvasLayer/ActionPanel/ActionVBox/MoveButton
 @onready var attack_button: Button = $CanvasLayer/ActionPanel/ActionVBox/AttackButton
 @onready var skills_button: Button = $CanvasLayer/ActionPanel/ActionVBox/SkillButton
 @onready var items_button: Button = $CanvasLayer/ActionPanel/ActionVBox/ItemsButton
@@ -132,6 +135,13 @@ var party_inventory: Inventory = Inventory.new()
 #UI do SkillPanel
 @onready var skill_panel: skillPanel = $CanvasLayer/SkillPanel
 
+#UI do BattleLogPanel
+@onready var battle_log_panel: BattleLogPanel = $CanvasLayer/BattleLogPanel
+@onready var batlle_notification_panel: BattleNotificationPanel = $CanvasLayer/BattleNotificationPanel
+
+#UI do BattleResultPanel
+@onready var battle_result_panel: BattleResultPanel = $CanvasLayer/BattleResultPanel
+@export_file("*.tscn") var main_menu_scene_path: String = ""
 
 func _draw() -> void:
 	draw_battlefield()
@@ -141,7 +151,7 @@ func _draw() -> void:
 			draw_attack_range()
 		ActionMode.SKILL:
 			draw_skill_range()
-		ActionMode.NONE:
+		ActionMode.MOVE:
 			draw_movement_range()
 		
 	draw_selected_tile()
@@ -162,11 +172,18 @@ func _ready() -> void:
 	action_panel.resized.connect(update_Action_panel_position)
 	skill_panel.resized.connect(update_skill_panel_position)
 	new_turno_button.pressed.connect(reset_turn)
+	battle_log_button.toggled.connect(_on_battle_log_button_toggled)
+	move_button.pressed.connect(_on_move_button_pressed)
 	attack_button.pressed.connect(_on_attack_button_pressed)
 	wait_button.pressed.connect(_on_wait_button_pressed)
 	skills_button.pressed.connect(_on_skill_button_pressed)
 	skill_panel.skill_selected.connect(_on_skill_selected)
 	skill_panel.selection_cancelled.connect(_on_skill_selection_cancelled)
+	
+	battle_result_panel.retry_requested.connect(_on_battle_retry_requested)
+	battle_result_panel.main_menu_requested.connect(_on_main_menu_requested)
+	
+	set_battle_log_visible(false)
 	
 	party_inventory.add_item("short_sword", 2)
 	party_inventory.add_item("long_bow")
@@ -183,38 +200,6 @@ func _ready() -> void:
 	units[3].equip_weapon("long_bow", party_inventory)
 	units[1].equip_weapon("short_sword", party_inventory)
 	
-	var aldric = units[0]
-	var goblin = units[1]
-	var elara = units[2]
-	var ziro = units[3]
-	
-	var power_strike = SkillDatabase.get_skill("power_strike")
-	var precise_shot = SkillDatabase.get_skill("precise_shot")
-	var fireball = SkillDatabase.get_skill("fireball")
-	
-	var test_target = Unit.new(
-		"test_target",
-		"Aliado de Teste",
-		Team.ALLIES,
-		Vector2i(3,4)
-	)
-	
-	test_target.take_damage(test_target.hp)
-	var revive_skill = SkillDatabase.get_skill("revive")
-	var context = SkillExecutionContext.new(elara, revive_skill, test_target)
-	print("--- Teste de Revive ---")
-	print("HP inicial: ", test_target.hp)
-	print("HP máximo: ", test_target.max_hp)
-	print("Incapacitada: ", test_target.is_incapacitated)
-	
-	SkillSystem.resolve_skill_effects(context)
-	print("HP recuperado: ", context.get_total_hp_restored())
-	print("HP final: ", test_target.hp)
-	print("Incapacitada: ", test_target.is_incapacitated)
-	print("Ativa: ", test_target.is_active())
-	print("Turnos restantes: ", test_target.incapacitation_turns)
-	print("Ressucitada: ", context.effect_results[0].revived_target)
-	
 	update_action_panel()
 
 func _on_attack_button_pressed() -> void:
@@ -230,14 +215,14 @@ func _on_attack_button_pressed() -> void:
 
 func _on_wait_button_pressed() -> void:
 	if not can_selected_unit_act():
-		print("Esta unidade não pode realizar ações")
+		log_battle("Esta unidade não pode realizar ações")		
 		return
 	
 	var unit = units[selected_unit_index]
 	unit.has_moved = true
 	unit.has_acted = true
 	
-	print(unit.unit_name, " encerrou suas ações.")
+	log_battle(unit.unit_name + " encerrou suas ações.")	
 	clear_action_selection()
 	
 	selected_unit_index = -1
@@ -262,6 +247,18 @@ func _on_skill_button_pressed() -> void:
 	update_skill_panel_position.call_deferred()
 	queue_redraw()
 
+func _on_move_button_pressed() -> void:
+	if not can_select_unit_move():
+		return
+	
+	clear_action_selection()
+	current_action_mode = ActionMode.MOVE
+	update_action_panel()
+	print("Modo de movimentação ativado!")
+	queue_redraw()
+	
+	return
+
 func _on_skill_selected(skill_id: String) -> void:
 	if not can_selected_unit_act():
 		clear_action_selection()
@@ -282,6 +279,27 @@ func _on_skill_selected(skill_id: String) -> void:
 	
 func _on_skill_selection_cancelled() -> void:
 	clear_action_selection()
+
+func _on_battle_log_button_toggled(
+	toggle_on: bool
+) -> void:
+	set_battle_log_visible(toggle_on)
+
+func _on_battle_retry_requested() -> void:
+	var error = get_tree().reload_current_scene()
+	
+	if error != OK:
+		push_error("Não foi possível reiniciar a batalha")
+
+func _on_main_menu_requested() -> void:
+	if main_menu_scene_path.is_empty():
+		push_error("Cena do menu principal não configurada")
+		return
+	
+	var error = get_tree().change_scene_to_file(main_menu_scene_path)
+	
+	if error != OK:
+		push_error("Não foi possível retornar ao menu principal.")
 
 func grid_to_screen(cell: Vector2i) -> Vector2:
 	var screen_x = (cell.x - cell.y) * TILE_WIDTH / 2.0
@@ -421,6 +439,12 @@ func get_available_menu_rect() -> Rect2:
 			unit_info_panel.global_position.x - UI_PANEL_GAP
 		)
 	
+	if battle_log_panel.visible:
+		bottom = minf(
+			bottom,
+			battle_log_panel.global_position.y - UI_PANEL_GAP
+		)
+	
 	return Rect2(
 		Vector2(left, top),
 		Vector2(
@@ -455,6 +479,11 @@ func clamp_panel_position(
 			max_y
 		)
 	)
+
+func set_battle_log_visible(is_visible: bool) -> void:
+	battle_log_panel.visible = is_visible
+	battle_log_button.set_pressed_no_signal(is_visible)
+	update_action_panel()
 
 func update_Action_panel_position() -> void:
 	if not can_selected_unit_act():
@@ -726,6 +755,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	
 	if event.is_action_pressed("ui_cancel"):
+		if battle_log_panel.visible:
+			set_battle_log_visible(false)
+			get_viewport().set_input_as_handled()
+			return
+			
 		if skill_panel.visible or current_action_mode != ActionMode.NONE:
 			clear_action_selection()
 			get_viewport().set_input_as_handled()
@@ -750,6 +784,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			var cell = screen_to_grid(mouse_pos)
 			
 			if cell.x >= 0 and cell.x < MAP_WIDTH and cell.y >= 0 and cell.y < MAP_HEIGHT:
+				if current_action_mode == ActionMode.MOVE:
+					handle_move_selection(cell)
+					return
+				
 				if current_action_mode == ActionMode.SKILL:
 					handle_skill_target_selection(cell)
 					return
@@ -769,25 +807,25 @@ func _unhandled_input(event: InputEvent) -> void:
 					if clicked_unit_index == selected_unit_index:
 						current_action_mode = ActionMode.NONE
 						selected_unit_index = -1
-						print("Modo de ataque cancelado!")
+						print("Modo de ataque cancelado!")						
 					elif selected_unit_index == -1:
-						print("Selecione uma unidade aliada primeiro!")
+						log_battle("Selecione uma unidade aliada primeiro!", Color.YELLOW)						
 					elif  not is_unit_active(selected_unit_index):
-						print("Esta unidade não pode executar ações!")
+						log_battle("Esta unidade não pode executar ações!", Color.YELLOW)
 					elif units[selected_unit_index].has_acted:
-						print("Esta unidade já executou uma ação neste turno!")
+						log_battle("Esta unidade já executou uma ação neste turno!", Color.YELLOW)
 					elif clicked_unit_index == -1:
-						print("Selecione uma unidade inimiga!")
+						log_battle("Selecione uma unidade inimiga!", Color.YELLOW)
 					else:
 						var attacker = units[selected_unit_index]
 						var target = units[clicked_unit_index]
 						
 						if target.team == attacker.team or target.team == Team.NEUTRAL:
-							print("Selecione uma unidade inimiga!")
+							log_battle("Selecione uma unidade inimiga!", Color.YELLOW)
 						elif not is_unit_active(clicked_unit_index):
-							print("Esta unidade não pode ser atacada!")
+							log_battle("Esta unidade não pode ser atacada!", Color.YELLOW)
 						elif not can_attack(attacker, target):
-							print("Alvo fora do alcance do ataque!")						
+							log_battle("Alvo fora do alcance do ataque!", Color.YELLOW)						
 						else:
 							attack(selected_unit_index, clicked_unit_index)
 							attacker.has_acted = true
@@ -801,33 +839,14 @@ func _unhandled_input(event: InputEvent) -> void:
 						if clicked_unit_index == selected_unit_index:
 							selected_unit_index = -1
 						elif clicked_unit.team != current_turn_team:
-							print("Esta unidade não pertence à equipe do turno atual")
+							log_battle("Esta unidade não pertence à equipe do turno atual", Color.YELLOW)
 						elif not is_unit_active(clicked_unit_index):
-							print("Esta unidade não pode ser selecionada!")
-						elif selected_unit_index == -1:
-							selected_unit_index = clicked_unit_index					
+							log_battle("Esta unidade não pode ser selecionada!", Color.YELLOW)						
 						else:
-							print("Esta célula já está ocupada!")
+							selected_unit_index = clicked_unit_index
 							
-					elif selected_unit_index != -1:
-						var unit = units[selected_unit_index]
-						
-						if unit.has_acted:
-							print("Esta unidade já executou uma ação neste turno!")
-						elif unit.has_moved:
-							print("Esta unidade já se moveu neste turno")
-						else:
-							var current_cell : Vector2i = units[selected_unit_index].cell
-							#unidade pode se deslocar até lá?
-							var distance = grid_distance(current_cell, cell)
-							
-							if distance > unit.get_movement_range():
-								print("Destino fora do alcance do movimento!")
-							elif is_cell_occupied(cell):
-								print("Esta célula já está ocupada!")
-							else:
-								unit.cell = cell
-								unit.has_moved = true
+					else:
+						selected_unit_index = -1
 				
 				if previous_selected_index != selected_unit_index:
 					skill_panel.hide()
@@ -835,6 +854,35 @@ func _unhandled_input(event: InputEvent) -> void:
 				update_unit_info()
 				update_action_panel()
 				queue_redraw()
+
+func handle_move_selection(cell: Vector2i) -> void:
+	if not can_select_unit_move():
+		clear_action_selection()
+		return
+	
+	var unit = units[selected_unit_index]
+	
+	if cell == unit.cell:
+		log_battle("Selecione uma célula de destino diferente!", Color.YELLOW)
+		return
+	
+	if not is_cell_in_movement_range(cell):
+		log_battle("Destino fora do alcance do movimento!", Color.YELLOW)
+		return
+	
+	if is_cell_occupied(cell):
+		log_battle("Esta célula já está ocupada!", Color.YELLOW)
+		return
+	
+	#Executando a movimentação
+	unit.cell = cell
+	unit.has_moved = true
+	selected_cell = cell
+	print(unit.unit_name, " se moveu para ", cell)
+	
+	clear_action_selection()
+	update_unit_info()
+	queue_redraw()
 
 func handle_skill_target_selection(cell: Vector2i) -> void:
 	if not can_selected_unit_act():
@@ -852,7 +900,7 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 	var target_index = get_skill_target_at_cell(caster, skill, cell)
 	
 	if target_index == -1:
-		print("Selecione um alvo válido para a habilidade!")
+		log_battle("Selecione um alvo válido para a habilidade!", Color.YELLOW)
 		return
 	
 	var target = units[target_index]
@@ -860,10 +908,11 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 	var result = SkillSystem.execute_skill(caster, selected_skill_id, target)
 	
 	if not result.was_executed():
-		print(
-			"Não foi possível utilizar a habilidade: ",
-			SkillSystem.SkillUseResult.keys()[result.validation_result]
-		)
+		log_battle(
+			"Não foi possível utilizar a habilidade: " +			
+			SkillSystem.SkillUseResult.keys()[result.validation_result],
+			Color.GRAY
+		)		
 		return
 	
 	print_skill_execution_result(result)
@@ -881,39 +930,55 @@ func print_skill_execution_result(
 	if not result.was_executed():
 		return
 	
+	var message: String = ""
+	
 	var context = result.context
-	print(
+	
+	message = "%s utilizou %s sobre %s!" % [
 		context.caster.unit_name,
-		" utilizou ",
 		context.skill.skill_name,
-		" sobre ",
-		context.selected_target.unit_name,
-		"!"
-	)
+		context.selected_target.unit_name
+	]	
+	log_battle(message, Color.LIGHT_BLUE, true)
+	
 	for effect_result in context.effect_results:
 		print(
 			"Resultado do efeito: ",
 			SkillEffectResult.ResultType.keys()[effect_result.result_type]
 		)
+		
+		match effect_result.result_type:
+			SkillEffectResult.ResultType.MISSED:
+				log_battle("O efeito erro o alvo!", Color.LIGHT_GRAY, true)
+			SkillEffectResult.ResultType.NO_EFFECT:
+				log_battle("O efeito falhou.", Color.YELLOW, true)
+			SkillEffectResult.ResultType.FAILED:
+				log_battle("O efeito falhou.", Color.YELLOW, true)
+		
+		
 		if effect_result.damage_applied > 0:
-			print("Dano aplicado: ", effect_result.damage_applied, " HP")
+			message = "Dano aplicado: %d HP" % (effect_result.damage_applied)			
+			log_battle(message, Color.ORANGE, true)
 		
 		if effect_result.hp_restored > 0:
-			print("HP recuperado: ", effect_result.hp_restored)
+			message = "HP recuperado: %d" % (effect_result.hp_restored)			
+			log_battle(message, Color.LIGHT_GREEN, true)
 		
 		if effect_result.incapacitated_target:
-			print("Uma unidade foi incapacitada")
+			message =  "Uma unidade foi incapacitada"
+			log_battle(message, Color.TOMATO, true)
 		
 		if effect_result.revived_target:
-			print("Uma unidade foi ressucitada!")
-		
-		print("MP consumido: ", result.mp_spent)
-		print(
-			"MP restante: ",
-			context.caster.mp,
-			"/",
-			context.caster.max_mp
-			)
+			message = "Uma unidade foi ressucitada!"
+			log_battle(message, Color.LIGHT_GREEN, true)
+				
+	print("MP consumido: ", result.mp_spent)
+	print(
+		"MP restante: ",
+		context.caster.mp,
+		"/",
+		context.caster.max_mp
+		)
 
 func update_unit_info(unit_index: int = -1):
 	var index_to_display = selected_unit_index if unit_index == -1 else unit_index
@@ -984,6 +1049,7 @@ func update_action_panel() -> void:
 	
 	action_panel.visible = ( can_act and not selecting_target)
 	
+	move_button.disabled = not can_select_unit_move()
 	attack_button.disabled = not can_act
 	skills_button.disabled = not can_act
 	wait_button.disabled = not can_act
@@ -1009,16 +1075,10 @@ func clear_action_selection() -> void:
 	queue_redraw()
 
 func is_cell_in_movement_range(cell: Vector2i) -> bool:
-	if selected_unit_index == -1:
+	if not can_select_unit_move():
 		return false
 	
 	var unit = units[selected_unit_index]
-	
-	if unit.has_moved:
-		return false
-	
-	if unit.has_acted:
-		return false
 	
 	var distance = grid_distance(unit.cell, cell)
 	
@@ -1069,10 +1129,19 @@ func start_turn(team: Team) -> void:
 	if battle_ended:
 		return
 	current_turn_team = team
+	
+	match current_turn_team:
+		Team.ALLIES:
+			log_battle("--- Turno dos Aliados ---", Color.LIGHT_BLUE)
+		Team.ENEMIES:
+			log_battle("--- Turno dos Inimigos ---", Color.SALMON)
+	
 	clear_action_selection()
 	
 	selected_unit_index = -1
 	selected_cell = Vector2i(-1, -1)
+	
+	var message : String = ""
 	
 	for i in range(units.size()):
 		if units[i].team == current_turn_team:
@@ -1081,19 +1150,18 @@ func start_turn(team: Team) -> void:
 			
 			if is_alive(i) and is_incapacitated(i):
 				units[i].incapacitation_turns -= 1
-				print(
+				message = "%s possui %d turno(s) antes da morte!" % [
 					units[i].unit_name,
-					" possui ",
-					units[i].incapacitation_turns,
-					" restantes!"
-				)
+					units[i].incapacitation_turns
+				]
+				log_battle(message, Color.YELLOW)
 				
 				if units[i].incapacitation_turns <= 0:
 					units[i].is_alive = false
-					print(
-						units[i].unit_name,
-						"morreu definitivamente!"
+					message = (
+						units[i].unit_name + " morreu definitivamente!"
 					)
+					log_battle(message, Color.TOMATO)
 			
 	update_unit_info()
 	update_turn_info()
@@ -1210,15 +1278,25 @@ func can_selected_unit_act() -> bool:
 		and not unit.has_acted
 		)
 
+func can_select_unit_move() -> bool:
+	if not can_selected_unit_act():
+		return false
+	
+	var unit = units[selected_unit_index]
+	
+	return not unit.has_moved
+
 func attack(attacker_index:int, target_index: int) -> void:
 	if not is_unit_active(attacker_index):
 		return
 	
 	if not is_unit_active(target_index):
 		return
+	
 	var  attacker = units[attacker_index]
 	var target = units[target_index]
 	var counterattack_performed: bool = false
+	var message : String = ""
 	
 	if not can_attack(attacker, target):
 		return
@@ -1231,19 +1309,22 @@ func attack(attacker_index:int, target_index: int) -> void:
 	if is_unit_active(target_index) and can_attack(target, attacker):
 		if roll_to_counterattack():
 			counterattack_performed = true
-			print(target.unit_name, " realizou um contra-ataque!")
+			message = target.unit_name + " realizou um contra-ataque!"
+			log_battle(message, Color.WHITE, true)
 			defender_result = resolve_attack_damage(target_index, attacker_index)
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
 		if attacker.has_speed_advantage(target):
-			print(attacker.unit_name, " realizou um ataque adicional!")
+			message = attacker.unit_name + " realizou um ataque adicional!"
+			log_battle(message, Color.WHITE, true)
 			attacker_result = merge_attack_results(
 				attacker_result,
 				resolve_attack_damage(attacker_index, target_index) 				
 				)			
 		elif counterattack_performed and target.has_speed_advantage(attacker):
-			print(target.unit_name, " realizou um ataque adicional!")
+			message = target.unit_name + " realizou um ataque adicional!"
+			log_battle(message, Color.WHITE, true)
 			defender_result = merge_attack_results(defender_result, resolve_attack_damage(target_index, attacker_index))
 	
 	#Distribuição de experiência
@@ -1268,7 +1349,8 @@ func is_unit_active(unit_index: int) -> bool:
 func is_target_selection_mode() -> bool:
 	return current_action_mode in [
 		ActionMode.ATTACK,
-		ActionMode.SKILL
+		ActionMode.SKILL,
+		ActionMode.MOVE
 	]
 
 func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
@@ -1285,47 +1367,47 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> AttackResu
 	var attacker = units[attacker_index]
 	var target = units[target_index]
 	var result : AttackResult = AttackResult.MISSED
+	var message: String = ""
 	
 	if roll_to_hit(attacker, target):
 		var damage = attacker.calculate_attack_damage(target)
 		var damage_applied = target.take_damage(damage)
+		
 		if damage_applied > 0:
 			result = AttackResult.DAMAGED
+			message = "%s atacou %s causando %d pontos de dano!" % [
+				attacker.unit_name,
+				target.unit_name,
+				damage_applied
+			]
+			log_battle(message, Color.ORANGE, true)
 		else:
 			result = AttackResult.NO_DAMAGE
-		
-		print(
-			attacker.unit_name,
-			" atacou ",
-			target.unit_name,
-			" causando ",
-			damage_applied,
-			" pontos de dano!"
-		)
+			message = "%s atacou %s, mas não causou dano!" % [
+				attacker.unit_name,
+				target.unit_name
+			]
+			log_battle(message, Color.LIGHT_GRAY, true)
 		
 		if damage_applied > 0 and target.is_incapacitated:
 			result = AttackResult.INCAPACITATED
-			
-			print(target.unit_name, " foi incapacitado!")
-			print(
-				"Tempo restante para ",
-				target.unit_name, ": ",
-				target.incapacitation_turns,
+			log_battle(target.unit_name + " foi incapacitado!", Color.RED, true)
+			message = (
+				"Tempo restante para "+
+				target.unit_name + ": " +
+				str(target.incapacitation_turns) +
 				" turnos!"
 			)
+			log_battle(message, Color.YELLOW,true)
+			
 	else:
-		print(
-			attacker.unit_name,
-			" atacou ",
-			target.unit_name,
+		message = (
+			attacker.unit_name +
+			" atacou "+
+			target.unit_name +
 			", mas errou o ataque!"
 		)
-	print(
-		target.unit_name,
-		" possui agora ",
-		target.hp,
-		" HP."
-	)
+		log_battle(message, Color.LIGHT_GRAY, true)
 	return result
 
 func get_attack_range_cells(unit: Unit) -> Array[Vector2i]:
@@ -1387,11 +1469,30 @@ func award_experience(unit: Unit, reward: int) -> void:
 	if reward <= 0:
 		return
 	
+	var message: String = ""
+	
 	var levels_gained = unit.gain_experience(reward)
-	print(unit.unit_name, " recebeu ", reward, " XP!")
+	message = unit.unit_name + " recebeu " + str(reward) + " XP!"
+	log_battle(message, Color.LIGHT_YELLOW, true)
 	
 	if levels_gained > 0:
-		print(unit.unit_name, " subiu ", levels_gained, " níveis! Nível atual: ", unit.global_level )
+		message = "%s subiu %d nível(is)! Nível atual: %d" % [
+			unit.unit_name,
+			levels_gained,
+			unit.global_level
+		]
+		log_battle(message, Color.GOLD, true)
+
+func log_battle(
+	message: String,
+	color: Color = Color.WHITE,
+	notify: bool = false
+) -> void:
+	print(message)
+	battle_log_panel.add_message(message, color)
+	
+	if notify:
+		batlle_notification_panel.add_notification(message, color)
 
 func check_game_over()-> void:
 	var active_allies = 0
@@ -1409,10 +1510,12 @@ func check_game_over()-> void:
 		new_turno_button.disabled = true
 		attack_button.disabled = true
 		
-		print("================================")
-		print("GAME OVER!")
-		print("Todos os aliados foram derrotados!")
-		print("================================")
+		log_battle("================================")
+		log_battle("GAME OVER!", Color.RED)
+		log_battle("Todos os aliados foram derrotados!")
+		log_battle("================================")
+		
+		battle_result_panel.show_defeat()
 		
 		update_unit_info()
 		update_action_panel()
@@ -1434,10 +1537,12 @@ func check_victory()-> void:
 		new_turno_button.disabled = true
 		attack_button.disabled = true
 		
-		print("================================")
-		print("VITÓRIA!")
-		print("Todos os inimigos foram derrotados!")
-		print("================================")
+		log_battle("================================")
+		log_battle("VITÓRIA!", Color.GOLD)
+		log_battle("Todos os inimigos foram derrotados!")
+		log_battle("================================")
+		
+		battle_result_panel.show_victory()
 		
 		update_unit_info()
 		update_action_panel()
