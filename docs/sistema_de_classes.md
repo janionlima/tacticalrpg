@@ -1,10 +1,9 @@
 # RPG Tático — Sistema de classes e progressão
 
-**Revisão:** 2.3 — 08/12/2026  
-**Tipo:** documento de design (GDD)  
-**Referência:** revisão Markdown 2.2, `RPG_Tatico_Sistema_de_Classes_v2_1.pdf` e decisões recuperadas das conversas de implementação de 07–08/12/2026.
+**Revisão:** 2.5 — 19/12/2026
 
-**Nota de rastreabilidade:** os estados de implementação abaixo refletem as validações relatadas nas conversas do projeto; o código-fonte do protótipo não foi inspecionado nesta revisão.
+Este documento é a referência de design. A [arquitetura](arquitetura_rpg_tatico.md#10-classes-progressão-e-habilidades)
+descreve a implementação, a integração e os testes do protótipo.
 
 ## 1. Escopo e estados de decisão
 
@@ -14,8 +13,6 @@ Este documento consolida as definições do sistema de classes e progressão de 
 - **Provisório:** conceito adotado, com parâmetros ou detalhes ainda não fechados.
 - **Em avaliação:** sugestão sem confirmação explícita.
 - **Descartado:** não integra o catálogo atual.
-
-- **Validado no protótipo:** comportamento implementado e relatado como validado pelo autor nas conversas de desenvolvimento; não equivale a uma nova execução de testes nesta revisão.
 
 A aprovação de uma classe não implica a aprovação de todas as suas habilidades, origens ou requisitos. Os nomes das classes são escritos em inglês; as descrições, em português. Witch / Wizard é contabilizada como uma única classe; suas variantes nominais ainda não foram definidas.
 
@@ -29,10 +26,10 @@ A aprovação de uma classe não implica a aprovação de todas as suas habilida
 
 ### 2.1. Princípios consolidados
 
-- Unidades podem existir sem classe. O catálogo evolutivo aplica-se a unidades que possuem classe; unidades sem classe não ganham XP nem evoluem pelo sistema de experiência.
+- Unidades podem existir sem classe. O catálogo evolutivo aplica-se a unidades que possuem classe.
 - A árvore é parcialmente convergente: diferentes classes de origem podem alcançar uma mesma classe de destino.
 - A evolução é definitiva. Cada personagem percorre um caminho exclusivo, sem retornar às classes anteriores para seguir outros ramos.
-- A trajetória preserva os atributos acumulados e as habilidades efetivamente aprendidas.
+- A trajetória preserva os atributos acumulados e as habilidades dominadas.
 - Personagens com a mesma classe final e o mesmo nível global podem apresentar atributos e repertórios de habilidades diferentes.
 - O terceiro estágio comporta classes supremas gerais e classes exclusivas vinculadas a personagens, como Dimensional Blade.
 - A utilização de itens de desbloqueio para classes supremas é uma direção de design proposta pelo autor; requisitos e funcionamento exatos permanecem em aberto.
@@ -130,11 +127,11 @@ Não registrar uma promoção Sorcerer → Spellblade como definitiva, nem adici
 | Spellbow | Mage ou Archer |
 | Bard | Mage ou Thief |
 
-Exemplo: um Paladin originado de Fighter pode preservar recursos físicos; um Paladin originado de Priest pode preservar habilidades de cura. A diferença depende dos atributos adquiridos e das habilidades aprendidas ao longo do caminho, não de uma fusão das duas classes.
+Exemplo: um Paladin originado de Fighter pode preservar recursos físicos; um Paladin originado de Priest pode preservar habilidades de cura. A diferença depende dos atributos adquiridos e das habilidades dominadas ao longo do caminho, não de uma fusão das duas classes.
 
 ### 4.3. Particularidades e questões de implementação
 
-- Guardian: a proteção de aliados e o uso de escudo fazem parte do conceito; a implementação do escudo no modelo de equipamento ainda precisa ser definida.
+- Guardian: a proteção de aliados e o uso de escudo fazem parte do conceito; a combinação com lança deve respeitar as [regras de escudos](arquitetura_rpg_tatico.md#93-escudos).
 - Necromancer: inspiração em Diablo; a ausência do requisito de cadáver evita tornar a classe inútil na primeira parte de uma batalha. Limite de invocações e tipos de mortos-vivos são propostas em avaliação.
 - Druid: aproveitar criaturas existentes no jogo é parte do conceito; reutilização de sprites e regras de substituição/modificação de atributos precisam de validação técnica.
 - Hunter: quantidade de marcas simultâneas e beneficiários do dano adicional ainda não definidos.
@@ -190,51 +187,35 @@ Battlesmith repara elementos existentes; a criação de novos elementos pelo For
 - Cataphract → Warden; Horse Archer → Ranger; Arcane Archer → Spellbow.
 - Arcane Blademaster / Spellblade: conceito deslocado do estágio III para o estágio II, com origens em validação.
 
-### 5.4. Integração das classes às unidades — validação de 07/12/2026
-
-A integração inicial das classes foi validada no protótipo. A unidade pode possuir uma classe ou permanecer sem classe; portanto, classe não é requisito para a existência de uma unidade de combate.
-
-| Aspecto | Comportamento registrado na implementação |
-| --- | --- |
-| Classe inicial | `set_initial_class()` atribui a classe inicial no nível 1; não deve ser usado para trocar uma classe já atribuída. |
-| Histórico | Os níveis são registrados por classe, e `global_level` é calculado pela soma desses níveis. |
-| Equipamento | A classe define as categorias permitidas de armas e acessórios. Unidades sem classe não sofrem essas restrições de categoria. |
-| Movimento | A classe define a capacidade de movimento; o padrão relatado para unidades sem classe é 3. |
-| Poder de ataque | A integração descrita utiliza `attack_power` definido pela classe. |
-| Sem classe | É uma condição válida; a unidade não acumula XP nem progride por level-up. |
-
-Cenário de validação relatado: Aldric (Fighter), Elara (Mage), Ziro (Archer) e Goblin (sem classe). Esses personagens são exemplos do protótipo, não regras de exclusividade de classe ou raça.
-
-A aplicação dos crescimentos permanentes de atributos, bônus, habilidades e promoções permanece como trabalho de módulos posteriores. Os valores de movimento e ataque e as listas concretas de categorias não constituem balanceamento definitivo de todas as classes. O método de atribuição inicial não substitui o futuro mecanismo de promoção.
-
 ## 6. Progressão do personagem
 
 ### 6.1. Regras consolidadas
 
-A experiência (XP) pertence ao personagem, não à classe. A exigência de experiência para o próximo nível é progressiva e depende exclusivamente do nível global. Evoluir de classe não reinicia a experiência acumulada.
+A experiência (XP) pertence ao personagem, não à classe. A exigência de experiência para o próximo nível é progressiva e depende exclusivamente do nível global. O saldo na promoção está em discussão (§8).
 
 - **Nível global:** soma dos níveis adquiridos em todas as classes percorridas pelo personagem.
-- **Nível de classe:** quantidade de níveis adquiridos em uma classe; determina as habilidades disponibilizadas e aprendidas.
+- **Nível de classe:** quantidade de níveis adquiridos em uma classe; determina os eventos de desbloqueio e domínio (§6.5).
 - Uma subida de nível aumenta o nível global e o nível da classe atual em uma unidade.
 - O personagem pode subir de nível durante a batalha.
-- A progressão deve privilegiar a aquisição de XP por turnos de combate.
-- Ataques bem-sucedidos concedem recompensa superior; ataques malsucedidos também concedem experiência.
 - O modelo de crescimento de XP aprovado é uma curva polinomial quadrática global.
 - A experiência excedente é preservada depois de cada subida de nível; uma única aquisição pode conceder múltiplos níveis.
 - Aquisições de XP iguais a zero ou negativas são ignoradas.
 - Unidades sem classe não acumulam XP nem sobem de nível.
-- A atribuição da primeira classe inicializa seu nível em 1. Essa regra não define o nível inicial de uma promoção posterior.
+- A primeira classe começa no nível 1. As promoções seguem a seção 8.
 
-### 6.2. Premissas de crescimento e habilidades
+### 6.2. Crescimento e equipamento
 
-Mantêm-se as premissas anteriores do projeto. O cálculo de nível e a integração inicial das classes foram validados; a aplicação completa de atributos, habilidades e promoções permanece pendente:
+Cada classe tem uma tabela determinística de ganhos permanentes e cumulativos.
+Três pontos por nível são a referência de balanceamento. A distribuição
+pode concentrar os ganhos em um atributo ou dividi-los entre vários.
+A trajetória e o momento da promoção influenciam os atributos finais.
 
-- Cada classe possui tabela própria de crescimento de atributos; os ganhos são permanentes e cumulativos.
-- Habilidades disponibilizadas em um nível são aprendidas no seguinte; habilidades aprendidas anteriormente podem ser equipadas após a promoção.
-- A classe atual determina mobilidade e alcance, além de sua identidade tática.
-- Equipamento-base: uma arma e dois acessórios; armadura integrada à classe.
-
-O momento da promoção altera a trajetória de atributos e habilidades, mas não reduz a exigência de XP global. Ainda é necessário definir como inicializar o nível da nova classe na promoção, sem conceder níveis globais gratuitos ou contar níveis duas vezes. Não se assume que a promoção por si só implique uma subida de nível.
+A classe define movimento, poder ofensivo e categorias permitidas de armas
+e acessórios. Monk e Archer não podem usar escudos, mesmo desarmados.
+O alcance do ataque convencional vem da arma ou do ataque desarmado.
+Habilidades podem herdar o alcance da arma ou definir alcance próprio.
+A [arquitetura de equipamentos](arquitetura_rpg_tatico.md#9-itens-armas-e-equipamentos)
+detalha espaços, mãos disponíveis e revalidação.
 
 ### 6.3. Exemplo de equivalência global
 
@@ -254,7 +235,7 @@ Todos exigem 400 XP para alcançar o nível global 12 pela curva atual. O XP que
 XP(L) = 2 × (L − 1)² + 10 × (L − 1) + 100
 ```
 
-Em código: `2 * (L - 1) ** 2 + 10 * (L - 1) + 100`.
+
 
 `L` é o nível global atual de uma unidade com classe (a partir de 1). O resultado inteiro é a quantidade exigida para alcançar `L + 1`, não a experiência histórica total nem o saldo atual. O requisito é o mesmo para qualquer combinação de classes de igual nível global. O total histórico necessário para chegar a determinado nível é a soma dos requisitos anteriores.
 
@@ -275,84 +256,86 @@ Em código: `2 * (L - 1) ** 2 + 10 * (L - 1) + 100`.
 
 A tabela foi recalculada a partir da fórmula vigente. Os níveis apresentados são exemplos, não limites de progressão aprovados. A fórmula experimental da revisão anterior (`100 + 15 × (L − 1)^1,35`) foi substituída e não deve ser usada para novos cálculos.
 
-### 6.5. Aquisição de XP e subida de nível — comportamento validado
+### 6.5. Habilidades e domínio
 
-Em 08/12/2026, conforme registro da conversa de implementação, foi validado o comportamento de `gain_experience()`:
+Cada classe configura de forma independente o nível de **desbloqueio**
+e o de **domínio** de cada habilidade. Antes do desbloqueio, a classe
+não concede acesso. O desbloqueio permite usar a habilidade enquanto a
+unidade estiver nessa classe e atender aos requisitos de uso. O domínio
+garante a retenção após a promoção.
 
-- Recebe uma quantidade de XP; valores não positivos são ignorados.
-- Não acumula XP em unidades sem classe.
-- Soma a quantidade recebida ao saldo de XP do nível atual.
-- Quando o saldo é suficiente, consome o requisito do nível global atual e executa `_level_up()`, que aumenta o nível da classe atual em 1. O nível global passa a refletir esse incremento pela soma do histórico.
-- Recalcula o requisito com o novo nível global e repete a operação enquanto houver saldo suficiente.
-- Preserva a experiência restante e retorna a quantidade de níveis conquistados.
+| Habilidade | Classe | Desbloqueio | Domínio | MP | Alcance e requisito | Efeito |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Power Strike | Fighter | 3 | 5 | 2 | Alcance da arma equipada, exige arma | Multiplica o poder ofensivo por 1,5 |
+| Precise Shot | Archer | 2 | 4 | 2 | Alcance da arma, exige arco | +20 pontos percentuais à chance de acerto |
+| Fireball | Mage | 1 | 3 | 4 | 1–3 células, independe da arma | Dano mágico de alvo único, poder base 6 e 100% de MAG |
 
-Pseudocódigo ilustrativo do contrato (não transcrição do código-fonte):
+**Habilidades de protótipo sem vínculo definitivo à árvore**
 
-```text
-gain_experience(amount):
-    se amount <= 0 ou unidade sem classe:
-        retornar 0
-    xp_atual += amount
-    niveis_ganhos = 0
-    enquanto xp_atual >= XP(global_level):
-        xp_atual -= XP(global_level)
-        _level_up()  # incrementa o nível da classe atual
-        niveis_ganhos += 1
-    retornar niveis_ganhos
-```
+| Habilidade | MP | Comportamento observado ou configurado |
+| --- | ---: | --- |
+| Double Strike | 3 | Dois golpes com arma; o segundo depende do primeiro. Usada por Aldric no teste. |
+| Life Drain | 5 | Dano mágico a um inimigo a 1–3 células; cura o executor em 50% do dano aplicado. Usada por Elara no teste. |
+| Flame Burst | 6 | Centro a até 3 células; área em losango de raio 1. A configuração testada permite atingir aliados e inimigos. |
+| Revive | 6 | Resource para ressuscitar um aliado incapacitado a até 2 células; a descrição atual indica retorno com 50% do HP máximo. |
 
-Exemplos de verificação matemática, considerando a curva atual:
+Essas entradas registram o catálogo do protótipo. A presença em uma
+classe de teste não aprova a distribuição definitiva na árvore.
 
-| Estado inicial | XP recebido | Níveis ganhos | Estado final |
-| --- | ---: | ---: | --- |
-| Fighter 1, saldo 90 | 25 | 1 | Fighter 2, saldo 15 |
-| Fighter 1, saldo 0 | 350 | 3 | Fighter 4, saldo 10 |
-| Fighter 10 + Berserker 1, saldo 390 | 30 | 1 | Fighter 10 + Berserker 2, saldo 20 |
-| Unidade sem classe | 100 | 0 | Sem classe; sem aquisição de XP |
-| Unidade com classe | 0 ou valor negativo | 0 | Sem alteração |
-
-Os exemplos demonstram o contrato de XP e não pressupõem a implementação de ganhos de atributos ou desbloqueio de habilidades a cada nível. A concessão efetiva de XP pelas ações de combate é uma etapa separada do método já validado.
+Se um Fighter for promovido no nível 4, perde o acesso a Power Strike,
+salvo se a nova classe também a conceder. A partir do nível 5, conserva
+a habilidade em qualquer rota. Os limites de habilidades equipadas
+continuam em aberto. A [integração do catálogo](arquitetura_rpg_tatico.md#104-integração-do-catálogo-de-habilidades)
+descreve a composição do repertório e a validação de uso.
 
 ## 7. Experiência em combate
 
-### 7.1. Direção de design consolidada
+### 7.1. Recompensas vigentes do protótipo
 
-Valorizar a participação ativa durante os turnos de combate e o exercício da função tática, sem restringir o desenvolvimento ao golpe final. Ataques bem-sucedidos devem render mais XP do que ataques malsucedidos, mas ambos permitem progredir. A subida de nível pode ocorrer durante a batalha. A distribuição exata de XP pelas ações ainda não foi consolidada.
+A progressão valoriza a participação ativa e recompensa também as tentativas
+malsucedidas. Cada valor da tabela é o **total** pelo resultado obtido.
 
-### 7.2. Proposta mais recente — XP por ação completa
+| Participação | Sucesso | Falha ou dano zero | Incapacitação |
+| --- | ---: | ---: | ---: |
+| Ação normal de ataque | 20 XP | 15 XP | 30 XP |
+| Contra-ataque | 10 XP | 7 XP | 20 XP |
+| Habilidade ofensiva válida, unitária ou em área | 20 XP | 15 XP | 30 XP |
+| Cura efetiva de aliado ou do executor | 20 XP | — | — |
+| Ressurreição de aliado | 20 XP para quem ressuscita a unidade | — | — |
 
-Após a validação de `gain_experience()`, foi proposta uma distribuição por ação concluída, em vez de conceder experiência a cada golpe individual ou simplesmente por permanecer em um turno. Esta tabela é a proposta de trabalho mais recente recuperada; seus valores e critérios **ainda não foram aprovados explicitamente**.
+Nos ataques, sucesso exige dano. Habilidades remuneram uma única vez
+por conjuração, pelo melhor resultado elegível: múltiplos acertos ou
+incapacitações não multiplicam a recompensa. Tentativa inválida,
+conjuração sem destinatários elegíveis e cura de inimigo não dão XP.
+Dano em aliado não gera XP, mesmo quando a habilidade permite fogo amigo.
+O ataque adicional por velocidade integra o melhor resultado da mesma
+ação ou reação, sem XP separado. Por exemplo, errar o ataque inicial e
+incapacitar o alvo no golpe adicional rende 30 XP ao atacante.
+A [validação da consolidação](arquitetura_rpg_tatico.md#102-experiência-no-protótipo)
+continua pendente.
 
-| Ação ou resultado | XP proposto |
-| --- | ---: |
-| Ataque malsucedido | 15 |
-| Ataque bem-sucedido | 20 |
-| Incapacitação de adversário | +10 |
-| Cura, buff ou debuff | 20 |
-| Ressurreição | 30 |
-| Uso de consumível | 20 |
-| Movimento | 0 |
-| Contra-ataque | 0 |
-| Golpe adicional decorrente de SPD | 0 adicional |
-| Encerrar turno | 0 |
+### 7.2. Balanceamento em aberto
 
-A intenção é contabilizar uma ação completa uma vez, sem multiplicar XP pelo número de golpes adicionais. Um ataque bem-sucedido que incapacita o adversário corresponderia a 30 XP na proposta. A integração com o fluxo de combate e o momento de concessão ainda precisam ser definidos/validados.
+- Definir recompensas para outros efeitos de suporte, consumíveis, proteção, interceptação, reparos, objetivos e reações.
+- Avaliar o balanceamento das recompensas vigentes e definir críticos, invocações e falhas de suporte não cobertas pelos testes.
+- Evitar ganhos por inatividade ou ações sem benefício, preservando estratégias defensivas legítimas.
+- Avaliar diferenças de nível, dificuldade e ritmo de progressão por batalha.
 
-### 7.3. Pontos de balanceamento ainda em avaliação
-
-- Definir critérios para ações com múltiplos alvos, falhas de suporte, incapacitações múltiplas, críticos e ações especiais.
-- Definir recompensas por proteção, interceptação, interrupção de movimento, reparos, objetivos de missão e outras ações não contempladas na tabela mais recente.
-- Evitar exploração por inatividade, cura sem dano, reparos desnecessários, buffs sem benefício e invocações, sem penalizar estratégias defensivas legítimas.
-- Avaliar escalonamento dos ganhos de XP pela dificuldade da campanha ou diferença de nível, tendo em vista a curva quadrática.
-- Calibrar o ritmo de progressão em função dos turnos efetivamente jogados e da duração das batalhas.
-
-A proposta mais recente não concede XP adicional a contra-ataques; isso difere da proposta anterior de recompensar reações. A contabilização de outras reações continua em discussão. Não se deve aplicar simultaneamente a tabela antiga e a nova.
-
-### 7.4. Histórico de propostas (não vigentes como regra)
-
-A revisão 2.2 registrava o modelo candidato `XP = (P + A + R) × D`, com 3 XP por participação, 5 por tentativa de ataque, bônus de 5 por acerto, 2 por crítico e 5 por eliminação; suporte, proteção, reparo, aplicação de condição negativa e ação de missão recebiam 10, e falha de condição negativa, 5. Também foram sugeridos multiplicadores por diferença de nível (50% a 150%), recompensas reativas e limites por rodada. Esses valores não foram aprovados e não integram a tabela candidata atual. A estimativa de 8–10 turnos por nível pertencia à hipótese antiga de 100 XP fixos, não à curva atual.
+As propostas anteriores de participação por turno e de XP por ação da
+revisão 2.3 são históricas e não se somam à tabela vigente.
 
 ## 8. Promoções e desbloqueios
+
+A promoção é voluntária e ocorre fora do combate. Atingir os requisitos
+habilita a escolha do jogador. A nova classe começa no **nível 1**,
+concede seus benefícios iniciais e contribui uma única vez para a soma
+do nível global. Os níveis anteriores permanecem no histórico.
+
+**Guerreiro 15 + Paladino 1 = nível global 16.** O exemplo ilustra a
+contagem de níveis, sem acrescentar uma rota Warrior → Paladin à árvore.
+
+**Pendente:** definir o tratamento do saldo de XP acumulado na transição.
+A preservação do excedente ao subir de nível (§6.1) não resolve essa questão.
 
 A direção proposta para o estágio III combina nível suficiente na classe avançada e obtenção de item durante a campanha. Missões secundárias, baús secretos, chefes opcionais e recompensas narrativas são fontes candidatas. Níveis mínimos, consumo, disponibilidade, requisitos por classe e possibilidade de itens compartilhados ainda não foram aprovados.
 
@@ -367,7 +350,7 @@ A direção proposta para o estágio III combina nível suficiente na classe ava
 | Dimensional Blade | Dimensional Shard |
 | Forgemaster | A definir |
 
-Dimensional Blade poderá ter desbloqueio narrativo associado a um personagem, evento ou artefato; condição específica não definida. A promoção fora do combate e o momento exato de aplicação dos novos atributos também são propostas de implementação.
+Dimensional Blade poderá ter desbloqueio narrativo associado a um personagem, evento ou artefato; condição específica não definida.
 
 ## 9. Raças e narrativa
 
@@ -378,19 +361,18 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - [ ] Confirmar as origens de Spellblade e sua integração formal no estágio II.
 - [ ] Definir as origens das classes supremas, incluindo o ramo Archer para Dread Knight.
 - [ ] Definir a identidade mecânica que diferencia Warlord de Bard.
-- [ ] Definir níveis máximos global e por classe, níveis mínimos de promoção e inicialização da nova classe.
-- [x] Adotar a curva quadrática global com coeficientes iniciais 2, 10 e 100.
-- [x] Validar integração inicial das classes, histórico por classe e suporte a unidades sem classe.
-- [x] Validar preservação de XP excedente, múltiplas subidas de nível e descarte de valores não positivos.
-- [ ] Validar a tabela de XP por ação completa e sua integração ao combate; calibrar ritmo da campanha e coeficientes da curva.
-- [ ] Definir contabilização de suporte, reações, invocações e medidas contra exploração.
-- [ ] Implementar e validar ganhos permanentes de atributos, habilidades, promoções, custos e regras de aprendizado; balancear categorias e valores de equipamento e movimento.
+- [ ] Definir níveis máximos global e por classe, mínimos de promoção e tratamento do saldo de XP na transição.
+- [ ] Calibrar o ritmo da campanha, a curva e as recompensas em aberto (§7.2).
+- [ ] Balancear movimento, poder, permissões e crescimento por classe.
+- [ ] Completar o catálogo de habilidades e definir limites de habilidades equipadas.
 - [ ] Definir transições entre unidades montadas, aéreas e de infantaria.
-- [ ] Implementar e balancear escudos, invocações, metamorfose, reações e deslocamento forçado.
+- [ ] Definir regras específicas de classe para invocações, metamorfose, reações e deslocamento forçado.
 - [ ] Definir integridade, destruição, reparação e construção de estruturas e máquinas de guerra.
 - [ ] Definir itens de evolução e condições narrativas de desbloqueio.
 - [ ] Desenvolver o sistema de raças.
 - [ ] Avaliar novas classes supremas de arquearia, combate aéreo, metamorfose, suporte e invocação.
+
+O [plano de implementação](arquitetura_rpg_tatico.md#13-plano-de-implementação) acompanha as entregas técnicas e os testes.
 
 ## 11. Histórico documental
 
@@ -401,3 +383,5 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - Markdown v2.2: consolidação textual para versionamento no diretório `docs/`, com árvore Mermaid, catálogo, parâmetros experimentais e pendências. Nenhuma nova regra de gameplay foi aprovada por esta revisão.
 
 - Markdown v2.3 — 08/12/2026: atualização da integração de classes, unidades sem classe, curva quadrática, contrato de `gain_experience()` e proposta mais recente de XP por ação; preservação da árvore e das pendências não resolvidas.
+- Markdown v2.4 — 16/12/2026: consolidação da promoção, domínio de habilidades, catálogo inicial e recompensas vigentes.
+- Markdown v2.5 — 19/12/2026: XP por conjuração e suporte validados; catálogo experimental de habilidades de protótipo sem novas atribuições definitivas.

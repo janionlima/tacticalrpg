@@ -49,14 +49,66 @@ static func calculate_attack_experience(
 static func calculate_skill_experience(
 	result: SkillExecutionResult
 ) -> int:
-	if result == null:
+	if result == null or not result.was_executed():
 		return 0
 	
-	if not result.was_executed():
+	var context = result.context
+	
+	var has_attempted_effect: bool = false
+	var has_successful_effect: bool = false
+	var has_incapacitated_enemy: bool = false
+	
+	for execution in context.effect_execution_results:
+		for effect_result in execution.target_results:
+			if effect_result.result_type == SkillEffectResult.ResultType.SKIPPED:
+				continue
+			
+			if not is_rewardable_skill_effect(
+				context.caster,
+				execution.effect,
+				effect_result.target
+			):
+				continue
+			
+			has_attempted_effect = true
+			
+			if effect_result.is_successful():
+				has_successful_effect = true
+			
+			if execution.effect is DamageEffect:
+				if effect_result.incapacitated_target:
+					has_incapacitated_enemy = true
+					
+	
+	if not has_attempted_effect:
 		return 0
 	
-	return calculate_attack_experience(
-		result.has_successful_effect(),
-		result.context.has_incapacitated_target(),
-		false
-	)
+	var reward: int = FAILED_ACTION_XP
+	
+	if has_successful_effect:
+		reward = SUCCESSFUL_ACTION_XP
+	
+	if has_incapacitated_enemy:
+		reward += INCAPACITATION_BONUS_XP
+	
+	return reward
+
+static func is_rewardable_skill_effect(
+	caster: Unit,
+	effect: SkillEffect,
+	target: Unit
+) -> bool:
+	if caster == null or effect == null or target == null:
+		return false
+	
+	if effect is DamageEffect:
+		return(
+			caster.team != target.team
+			and caster.team != 2
+			and target.team != 2
+		)
+	
+	if effect is HealEffect or effect is ReviveEffect:
+		return caster.is_ally_of(target)
+	
+	return false

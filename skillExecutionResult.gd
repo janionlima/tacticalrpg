@@ -25,4 +25,4 @@ func has_successful_effect() -> bool:
 	if context == null:
 		return false
 	
-	return context.has_successful_effect()
+	return context.has_successful_execution_result()

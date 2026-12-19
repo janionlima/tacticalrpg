@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c4xqe3g5tlbkn"]
+
+[ext_resource type="Script" uid="uid://dc4fnsd4khysa" path="res://skillArea.gd" id="1_fvnny"]
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_p0kie"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_1eicy"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="3_8nodw"]
+
+[sub_resource type="Resource" id="Resource_fvnny"]
+script = ExtResource("1_fvnny")
+shape = 1
+radius = 1
+affected_targets = 2
+metadata/_custom_type_script = "uid://dc4fnsd4khysa"
+
+[sub_resource type="Resource" id="Resource_8nodw"]
+script = ExtResource("3_8nodw")
+damage_source = 1
+damage_type = 1
+base_power = 4
+attribute_scalling = Dictionary[String, float]({
+"MAG": 1.0
+})
+execution_scope = 1
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
+
+[resource]
+script = ExtResource("2_1eicy")
+id = "flame_burst"
+skill_name = "Flame Burst"
+description = "Provoca uma explosão de energia ígnea em uma região do campo de batalha, causando dano mágico às unidades atingidas."
+mp_cost = 6
+target_type = 5
+max_range = 3
+effects = Array[ExtResource("1_p0kie")]([SubResource("Resource_8nodw")])
+area = SubResource("Resource_fvnny")
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

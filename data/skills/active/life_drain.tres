@@ -20,6 +20,7 @@ script = ExtResource("3_obcj1")
 heal_source = 2
 effect_target = 1
 execution_condition = 1
+execution_scope = 2
 metadata/_custom_type_script = "uid://e5ub7s1rnk1o"
 
 [resource]

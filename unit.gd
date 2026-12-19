@@ -676,3 +676,18 @@ func _incapacitated() -> void:
 	hp = 0
 	is_incapacitated = true
 	incapacitation_turns = INCAPACITATION_LIMIT
+	
+func is_ally_of(other: Unit) -> bool:
+	if other == null:
+		return false
+	
+	return team == other.team
+
+func is_enemy_of(other: Unit) -> bool:
+	if other == null:
+		return false
+	
+	if team == 2 and other.team == 2:
+		return false
+	
+	return team != other.team

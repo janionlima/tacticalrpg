@@ -79,7 +79,7 @@ var units: Array[Unit] = [
 	),
 	Unit.new(
 		"enemy_01",
-		"Goblin",
+		"Goblin A",
 		Team.ENEMIES,
 		Vector2i(6,3)
 	),
@@ -96,6 +96,18 @@ var units: Array[Unit] = [
 		Team.ALLIES,
 		Vector2i(3,4),
 		ziro_attributes,
+	),
+	Unit.new(
+		"enemy_02",
+		"Goblin B",
+		Team.ENEMIES,
+		Vector2i(5,3)
+	),
+	Unit.new(
+		"enemy_03",
+		"Goblin C",
+		Team.ENEMIES,
+		Vector2i(5,2)
 	)
 ]
 
@@ -185,7 +197,7 @@ func _ready() -> void:
 	
 	set_battle_log_visible(false)
 	
-	party_inventory.add_item("short_sword", 2)
+	party_inventory.add_item("short_sword", 4)
 	party_inventory.add_item("long_bow")
 	party_inventory.add_item("apprentice_staff")
 	party_inventory.add_item("strength_ring")
@@ -198,7 +210,9 @@ func _ready() -> void:
 	units[0].equip_weapon("short_sword", party_inventory)
 	units[2].equip_weapon("apprentice_staff", party_inventory)
 	units[3].equip_weapon("long_bow", party_inventory)
-	units[1].equip_weapon("short_sword", party_inventory)
+	for unit in units:
+		if unit.team == Team.ENEMIES:
+			unit.equip_weapon("short_sword", party_inventory)
 	
 	update_action_panel()
 
@@ -662,16 +676,34 @@ func draw_skill_range() -> void:
 	if skill == null:
 		return
 	
+	var positional_skill = is_cell_target_skill(skill)
+	var grid_size = Vector2i(MAP_WIDTH, MAP_HEIGHT)	
 	var range_cells = get_skill_range_cells(unit, skill)
 	
 	for cell in range_cells:
-		var center = grid_to_screen(cell)
+		if positional_skill:
+			var validation = SkillSystem.validate_skill_target(
+				unit,
+				SkillTarget.from_cell(cell),
+				skill,
+				grid_size,
+				units
+			)
+			
+			if validation != SkillSystem.SkillUseResult.SUCCESS:
+				continue
+		
 		draw_tile(
-			center, 
+			grid_to_screen(cell), 
 			Color(0.65, 0.25, 0.85, 0.40),
 			Color(0.65, 0.25, 0.85, 0.85)
 			)
+	if positional_skill:
+		draw_skill_area_preview(unit, skill)
+		return
+		
 	var valid_targets = get_valid_skill_target_indices(unit, skill)
+	
 	for target_index in valid_targets:
 		var center = grid_to_screen(units[target_index].cell)
 		draw_tile(
@@ -681,8 +713,54 @@ func draw_skill_range() -> void:
 			2
 		)
 	
+func draw_skill_area_preview(
+	caster: Unit,
+	skill: Skill
+) -> void:
+	var grid_size = Vector2i(MAP_WIDTH, MAP_HEIGHT)
 	
+	var target = SkillTarget.from_cell(hovered_cell)
 	
+	var validation = SkillSystem.validate_skill_target(
+		caster,
+		target,
+		skill,
+		grid_size,
+		units
+	)
+	
+	if validation != SkillSystem.SkillUseResult.SUCCESS:
+		return
+	
+	var affected_cells = SkillSystem.get_affected_cells(
+		caster.cell,
+		hovered_cell,
+		skill,
+		grid_size
+	)
+	
+	for cell in affected_cells:
+		draw_tile(
+			grid_to_screen(cell),
+			Color(1.0, 0.45,0.1,0.50),
+			Color(1.0, 0.5, 0.15, 1.0),
+			2.0
+		)
+	
+	var affected_units = SkillSystem.get_affected_units(
+		caster,
+		skill.area,
+		affected_cells,
+		units
+	)
+	
+	for unit in affected_units:
+		draw_tile(
+			grid_to_screen(unit.cell),
+			Color(1.0, 0.85, 0.15, 0.60),
+			Color(1.0, 0.85, 0.15, 1.0),
+			3.0
+		)
 
 func get_skill_range_cells(
 	unit: Unit,
@@ -730,6 +808,41 @@ func get_valid_skill_target_indices(
 			valid_targets.append(index)
 	
 	return valid_targets
+
+func get_skill_use_error_message(
+	result: SkillSystem.SkillUseResult
+) -> String:
+	match  result:
+		SkillSystem.SkillUseResult.OUT_OF_RANGE:
+			return "Alvo fora do alcance da habilidade!"
+		SkillSystem.SkillUseResult.INVALID_TARGET_CELL:
+			return "Selecione uma célula válida!"
+		SkillSystem.SkillUseResult.TARGET_CELL_OCCUPIED:
+			return "Esta célula está ocupada!"
+		SkillSystem.SkillUseResult.SKILL_NOT_ACCESSIBLE:
+			return "Esta habilidade não está disponível para a unidade!"
+		SkillSystem.SkillUseResult.INSUFFICIENT_MP:
+			return "MP insuficiente!"
+		SkillSystem.SkillUseResult.ALREADY_ACTED:
+			return "Esta unidade já executou uma ação neste turno!"
+		SkillSystem.SkillUseResult.WEAPON_REQUIRED:
+			return "Esta habilidade exige uma arma!"
+		SkillSystem.SkillUseResult.INCOMPATIBLE_WEAPON:
+			return "A arma equipada é incompatível com esta habilidade!"
+		SkillSystem.SkillUseResult.SHIELD_REQUIRED:
+			return "Esta habilidade exige um escudo!"
+		SkillSystem.SkillUseResult.INVALID_TARGET:
+			return "Selecione um alvo válido!"
+		SkillSystem.SkillUseResult.INVALID_TARGET_TYPE:
+			return "Alvo incompatível com a habilidade!"
+		SkillSystem.SkillUseResult.TARGET_INACTIVE:
+			return "Esta unidade não pode receber a habilidade"
+		SkillSystem.SkillUseResult.TARGET_NOT_INCAPACITATED:
+			return "O alvo precisa estar incapacitado!"
+		SkillSystem.SkillUseResult.UNIT_INACTIVE:
+			return "Esta unidade não pode executar ações!"
+		_:
+			return "Não foi possível utilizar a habilidade!"
 
 func format_attack_range(unit: Unit) -> String:
 	var min_range = unit.get_min_attack_range()
@@ -897,22 +1010,33 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 		clear_action_selection()
 		return
 	
-	var target_index = get_skill_target_at_cell(caster, skill, cell)
+	var target:  SkillTarget
 	
-	if target_index == -1:
-		log_battle("Selecione um alvo válido para a habilidade!", Color.YELLOW)
-		return
+	if is_cell_target_skill(skill):
+		target = SkillTarget.from_cell(cell)
+	else:
+		var target_index = get_skill_target_at_cell(caster, skill, cell)
+		
+		if target_index == -1:
+			log_battle("Selecione um alvo válido para a habilidade!", Color.YELLOW, true)
+			return
+		
+		target = SkillTarget.from_unit(units[target_index])
 	
-	var target = units[target_index]
-	
-	var result = SkillSystem.execute_skill(caster, selected_skill_id, target)
+	var result = SkillSystem.execute_skill_target(
+		caster,
+		selected_skill_id,
+		target,
+		Vector2i(MAP_WIDTH, MAP_HEIGHT),
+		units
+	)
 	
 	if not result.was_executed():
 		log_battle(
-			"Não foi possível utilizar a habilidade: " +			
-			SkillSystem.SkillUseResult.keys()[result.validation_result],
-			Color.GRAY
-		)		
+			get_skill_use_error_message(result.validation_result),
+			Color.YELLOW,
+			true
+		)
 		return
 	
 	print_skill_execution_result(result)
@@ -934,44 +1058,80 @@ func print_skill_execution_result(
 	
 	var context = result.context
 	
-	message = "%s utilizou %s sobre %s!" % [
-		context.caster.unit_name,
-		context.skill.skill_name,
-		context.selected_target.unit_name
-	]	
+	if context.skill_target.is_cell_target():
+		message = "%s utilizou %s" % [
+			context.caster.unit_name,
+			context.skill.skill_name
+		]
+	else:
+		message = "%s utilizou %s sobre %s!" % [
+			context.caster.unit_name,
+			context.skill.skill_name,
+			context.selected_target.unit_name
+		]	
+	
 	log_battle(message, Color.LIGHT_BLUE, true)
 	
-	for effect_result in context.effect_results:
-		print(
-			"Resultado do efeito: ",
-			SkillEffectResult.ResultType.keys()[effect_result.result_type]
+	var has_attempted_effect: bool = false
+	
+	for execution in context.effect_execution_results:
+		for effect_result in execution.target_results:
+			if effect_result.result_type == SkillEffectResult.ResultType.SKIPPED:
+				continue
+			
+			has_attempted_effect = true
+			
+			var target_name = effect_result.target.unit_name
+			
+			match effect_result.result_type:
+				SkillEffectResult.ResultType.MISSED:
+					log_battle(
+						"O efeito errou o %s!" % target_name, 
+						Color.LIGHT_GRAY, 
+						true
+					)
+				SkillEffectResult.ResultType.NO_EFFECT:
+					log_battle(
+						"Nenhum efeito sobre o %s." % target_name, 
+						Color.YELLOW, 
+						true
+					)
+				SkillEffectResult.ResultType.FAILED:
+					log_battle(
+						"O efeito falhou sobre o %s." % target_name, 
+						Color.YELLOW, 
+						true
+					)
+			
+			if effect_result.damage_applied > 0:
+				message = "%s sofreu %d pontos de dano" % [
+					target_name,
+					effect_result.damage_applied
+				]
+				log_battle(message, Color.ORANGE, true)
+		
+			if effect_result.hp_restored > 0:
+				message = "%s recuperou %d HP!" % [
+					target_name,
+					effect_result.hp_restored
+				]
+				log_battle(message, Color.LIGHT_GREEN, true)
+		
+			if effect_result.incapacitated_target:
+				message =  "%s foi incapacitado!" % target_name
+				log_battle(message, Color.TOMATO, true)
+		
+			if effect_result.revived_target:
+				message = "%s retornou ao combate!" % target_name
+				log_battle(message, Color.LIGHT_GREEN, true)
+			
+	
+	if not has_attempted_effect:
+		log_battle(
+		"Nenhum destinatário recebeu efeitos.",
+		Color.LIGHT_GRAY, true
 		)
-		
-		match effect_result.result_type:
-			SkillEffectResult.ResultType.MISSED:
-				log_battle("O efeito erro o alvo!", Color.LIGHT_GRAY, true)
-			SkillEffectResult.ResultType.NO_EFFECT:
-				log_battle("O efeito falhou.", Color.YELLOW, true)
-			SkillEffectResult.ResultType.FAILED:
-				log_battle("O efeito falhou.", Color.YELLOW, true)
-		
-		
-		if effect_result.damage_applied > 0:
-			message = "Dano aplicado: %d HP" % (effect_result.damage_applied)			
-			log_battle(message, Color.ORANGE, true)
-		
-		if effect_result.hp_restored > 0:
-			message = "HP recuperado: %d" % (effect_result.hp_restored)			
-			log_battle(message, Color.LIGHT_GREEN, true)
-		
-		if effect_result.incapacitated_target:
-			message =  "Uma unidade foi incapacitada"
-			log_battle(message, Color.TOMATO, true)
-		
-		if effect_result.revived_target:
-			message = "Uma unidade foi ressucitada!"
-			log_battle(message, Color.LIGHT_GREEN, true)
-				
+	
 	print("MP consumido: ", result.mp_spent)
 	print(
 		"MP restante: ",
@@ -1084,6 +1244,15 @@ func is_cell_in_movement_range(cell: Vector2i) -> bool:
 	
 	return distance <= unit.get_movement_range()
 	
+func is_cell_target_skill(skill: Skill) -> bool:
+	if skill == null:
+		return false
+	
+	return skill.target_type in [
+		Skill.TargetType.EMPTY_CELL,
+		Skill.TargetType.ANY_CELL
+	]
+
 func draw_movement_range() -> void:
 	if selected_unit_index == -1:
 		return
@@ -1495,6 +1664,9 @@ func log_battle(
 		batlle_notification_panel.add_notification(message, color)
 
 func check_game_over()-> void:
+	if battle_ended: 
+		return
+	
 	var active_allies = 0
 	
 	for i in range(units.size()):
@@ -1522,6 +1694,9 @@ func check_game_over()-> void:
 		queue_redraw()
 
 func check_victory()-> void:
+	if battle_ended:
+		return
+		
 	var active_enemies = 0
 	
 	for i in range(units.size()):

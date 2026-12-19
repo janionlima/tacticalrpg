@@ -12,6 +12,12 @@ enum ExecutionCondition {
 	PREVIOS_EFFECT_FAILED
 }
 
+enum ExecutionScope{
+	SINGLE_TARGET,
+	PER_AFFECTED_UNIT,
+	ONCE_PER_CAST
+}
+
 @export_category("Execution")
 
 @export var effect_target: EffectTarget = (
@@ -21,3 +27,5 @@ enum ExecutionCondition {
 @export var execution_condition: ExecutionCondition = (
 	ExecutionCondition.ALWAYS
 )
+
+@export var execution_scope: ExecutionScope = ExecutionScope.SINGLE_TARGET

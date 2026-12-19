@@ -19,6 +19,9 @@ var incapacitated_target: bool = false
 var message: String = ""
 var revived_target: bool = false
 
+var target: Unit = null
+var source_effect: SkillEffect = null
+
 func _init(
 	initial_result: ResultType = ResultType.NO_EFFECT
 ) -> void:

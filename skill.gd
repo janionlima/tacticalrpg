@@ -59,3 +59,13 @@ enum RangeType {
 @export_category("Effects")
 
 @export var effects: Array[SkillEffect] = []
+
+@export_category("Area of Effect")
+
+@export var area: SkillArea
+
+func has_area_effect() -> bool:
+	if area == null:
+		return false
+	
+	return area.shape != SkillArea.AreaShape.SINGLE

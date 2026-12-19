@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 13/12/2026
+> **Última consolidação:** 19/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -41,7 +41,7 @@ mais complexos.
 3.  **Dados individuais:** personagens da mesma classe podem possuir
     atributos-base diferentes.
 4.  **Progressão persistente:** mudanças de classe não apagam atributos
-    adquiridos nem habilidades aprendidas permanentemente.
+    adquiridos nem habilidades dominadas.
 5.  **Balanceamento iterativo:** fórmulas e coeficientes iniciais são
     parâmetros provisórios, sujeitos a testes.
 6.  **Compatibilidade com expansão:** a arquitetura deve permitir
@@ -58,7 +58,7 @@ mais complexos.
 A leitura dos arquivos orienta a discussão. O trabalho segue com explicação
 das decisões, implementação em pequenas etapas e validação no Godot antes
 de avançar. A edição direta de documentação, scripts e cenas exige
-autorização explícita para o escopo correspondente. Atualizações futuras devem contar com autorização para o escopo correspondente.
+autorização explícita para o escopo correspondente.
 
 ------------------------------------------------------------------------
 
@@ -571,8 +571,8 @@ as unidades estiverem ativas. A regra vale para aliados e inimigos.
 - Há no máximo um golpe adicional na troca. Cada golpe tem sua própria
   checagem de acerto.
 
-Contra-ataque e follow-up compõem o fluxo validado do protótipo registrado
-nesta consolidação. A Velocidade preserva a ordem dos turnos por equipe.
+A validação do follow-up do atacante e da consolidação de XP permanece
+pendente conforme a seção 10.2.
 
 ### 8.6. Alcance de ataque e IA
 
@@ -604,9 +604,8 @@ na promoção fica para a implementação da troca de classe.
 Cada unidade tem um espaço para arma e dois espaços-base para acessórios.
 A armadura integra a classe atual e dispensa um espaço próprio. O combate
 desarmado é permitido. A classe atual define as categorias de armas e de
-acessórios permitidas. Monge e Arqueiro ficam sem acesso a escudos mesmo
-quando desarmados. As demais permissões específicas serão definidas no
-catálogo de classes.
+acessórios permitidas. As [permissões específicas por classe](sistema_de_classes.md#62-crescimento-e-equipamento)
+orientam a configuração das categorias.
 
 ### 9.2. Propriedades de armas
 
@@ -708,54 +707,67 @@ usando MP. A aplicação dos consumíveis ainda precisa ser implementada.
 
 ## 10. Classes, progressão e habilidades
 
-O protótipo carrega `Fighter`, `Archer` e `Mage` como Resources.
-Aldric, Ziro e Elara começam nessas classes, respectivamente. Cada
-definição fornece movimento, poder ofensivo e categorias de equipamentos
-permitidas. O [documento de classes e progressão](sistema_de_classes.md)
-detalha a árvore e seus requisitos em discussão.
+O protótipo carrega Fighter (Aldric), Archer (Ziro) e Mage (Elara) como
+Resources. O Goblin exemplifica uma unidade sem classe. Nesse caso, o
+equipamento dispensa a filtragem por categoria de classe. As demais
+verificações de compatibilidade continuam aplicáveis.
 
-### 10.1. Nível global, nível de classe e promoção
+### 10.1. Histórico e promoção
 
-O nível global é a soma dos níveis no histórico de classes. A unidade
-acumula XP e sobe automaticamente na classe atual ao atingir o custo do
-próximo nível global. Uma concessão pode render vários níveis. A cada
-nível o custo é descontado e o excedente fica para o próximo.
+`set_initial_class()` atribui apenas a primeira classe. A unidade guarda
+os níveis por classe e deriva `global_level` do histórico conforme as
+[regras de progressão](sistema_de_classes.md#61-regras-consolidadas).
 
-A promoção é uma decisão do jogador, tomada fora da batalha. Subir de
-nível pode habilitar uma promoção sem executá-la. A promoção planejada
-preserva os níveis e bônus acumulados, inicia a nova classe no nível 1,
-concede seus benefícios iniciais e pode alterar os equipamentos
-permitidos. A evolução é permanente dentro dos caminhos da árvore.
-Requisitos, limites de classe e fluxo de promoção ainda serão definidos
-ou implementados.
+O fluxo de [promoção](sistema_de_classes.md#8-promoções-e-desbloqueios)
+ainda precisa ser implementado. Deve registrar a nova entrada no histórico,
+aplicar seus benefícios iniciais uma única vez, recalcular o repertório e
+revalidar o equipamento (§9.4). O teste deve conferir o nível global
+derivado sem incrementá-lo separadamente. A atualização do saldo de XP
+depende da decisão indicada na seção 8 do documento de classes.
 
 ### 10.2. Experiência no protótipo
 
-A curva experimental é `100 + 10n + 2n²`, com `n = nível global − 1`.
-Uma unidade precisa ter classe para receber XP. A recompensa de combate
-é resolvida ao fim da troca, uma vez para quem iniciou e outra para
-quem efetivamente contra-atacou. Um follow-up deve contribuir com o
-melhor resultado dessa participação, sem gerar uma recompensa extra.
+`experienceSystem.gd` calcula o requisito pela
+[curva global](sistema_de_classes.md#64-curva-de-experiência--quadrática)
+e as recompensas pela [tabela de combate](sistema_de_classes.md#7-experiência-em-combate).
+Ao fim da troca, o controlador consolida o melhor resultado de cada
+participante que atacou. A ressurreição bem-sucedida credita o executor.
 
-| Resultado | Ataque inicial | Contra-ataque |
-| --- | ---: | ---: |
-| Causou dano | 20 XP | 10 XP |
-| Errou ou causou zero de dano | 15 XP | 7 XP |
-| Incapacitação do alvo | +10 XP | +10 XP |
+Contrato de `gain_experience()` em pseudocódigo:
 
-A ressurreição bem-sucedida concede 20 XP a quem a executou. O XP de
-follow-up por SPD ainda requer validação específica. No código atual,
-o ramo de follow-up do atacante passa índices para a mesclagem de
-resultados, em vez de resolver o segundo golpe e combinar seu resultado.
+```text
+gain_experience(amount):
+    se amount <= 0 ou unidade sem classe:
+        retornar 0
+    xp_atual += amount
+    niveis_ganhos = 0
+    enquanto xp_atual >= XP(global_level):
+        xp_atual -= XP(global_level)
+        _level_up()  # incrementa o nível da classe atual
+        niveis_ganhos += 1
+    retornar niveis_ganhos
+```
+
+Casos de verificação com a curva vigente:
+
+| Estado inicial | XP recebido | Níveis ganhos | Estado final |
+| --- | ---: | ---: | --- |
+| Fighter 1, saldo 90 | 25 | 1 | Fighter 2, saldo 15 |
+| Fighter 1, saldo 0 | 350 | 3 | Fighter 4, saldo 10 |
+| Fighter 10 + Berserker 1, saldo 390 | 30 | 1 | Fighter 10 + Berserker 2, saldo 20 |
+| Unidade sem classe | 100 | 0 | Sem alteração |
+| Unidade com classe | 0 ou valor negativo | 0 | Sem alteração |
+
+A consolidação anterior registrou que o ramo de follow-up do atacante
+passava índices à mesclagem sem resolver o segundo golpe. Validar a
+resolução e o crédito único, inclusive quando apenas o golpe adicional
+causa dano ou incapacita o alvo.
 
 ### 10.3. Crescimento determinístico e recursos
 
-`ClassLevelData` define os bônus de um nível. Cada Resource de classe
-contém sua própria tabela, com dados iniciais para os níveis 1 a 5.
-O crescimento é determinístico e cada entrada pode concentrar ou
-distribuir os bônus. Três pontos são referência de balanceamento,
-com distribuição definida por nível. Ao adquirir o nível, os bônus
-são somados permanentemente, inclusive no nível 1 da classe.
+Cada Resource de classe contém entradas `ClassLevelData` para os níveis
+1 a 5 no protótipo. Ao aplicar uma entrada, a unidade acumula os bônus
+conforme o [crescimento por classe](sistema_de_classes.md#62-crescimento-e-equipamento).
 
 A atribuição inicial da classe mantém cheios os recursos de uma unidade
 saudável que já estavam cheios. No level up, HP e MP atuais acompanham
@@ -764,41 +776,18 @@ limites válidos, preservando pontos de dano e MP gastos. HP zero
 permanece zero. A mesma regra foi proposta para a futura promoção.
 Trocas de equipamento continuam seguindo a seção 7.6.
 
-### 10.4. Desbloqueio, aprendizado e uso de habilidades
+### 10.4. Integração do catálogo de habilidades
 
-O catálogo, o desbloqueio por classe, o aprendizado permanente e o
-repertório sem duplicidades foram validados no console. Há três estados
-de aquisição.
+O [catálogo de habilidades](sistema_de_classes.md#65-habilidades-e-domínio)
+define os eventos de aquisição e os parâmetros individuais. A tabela
+da classe registra os IDs nos níveis de desbloqueio e domínio. A consulta
+acumula os desbloqueios até o nível atual da classe. Ao aplicar uma
+entrada de domínio, a unidade grava o ID no conjunto permanente.
 
-- **Bloqueada.** A unidade ainda não tem acesso à habilidade.
-- **Desbloqueada.** A unidade pode usá-la em batalha enquanto a classe
-  atual a conceder.
-- **Aprendida.** A habilidade integra permanentemente o repertório da
-  unidade, inclusive após promoção.
-
-Cada classe define seus próprios níveis de desbloqueio e aprendizado
-para uma habilidade. Esses níveis podem ser separados por vários
-níveis de classe. Na configuração atual, Power Strike é desbloqueada
-no nível 3 de Fighter e aprendida no nível 5. Se Aldric for promovido
-no nível 4, perde o acesso concedido por Fighter, salvo se a nova
-classe também o conceder. A partir do nível 5, ele conserva a habilidade.
-
-O repertório reúne, por ID e sem duplicidade, as habilidades aprendidas
-e as desbloqueadas pela classe atual. A possibilidade de usar cada
-habilidade é calculada durante a batalha a partir de MP, equipamento,
-alcance, alvo, ação disponível e demais requisitos. Limites de
-habilidades equipadas seguem em aberto. A estrutura prevê habilidades
-ativas, passivas e de reação.
-
-| Habilidade | Classe | Desbloqueio | Aprendizado | MP | Alcance e equipamento |
-| --- | --- | ---: | ---: | ---: | --- |
-| Power Strike | Fighter | 3 | 5 | 2 | Alcance da arma, exige arma equipada |
-| Precise Shot | Archer | 2 | 4 | 2 | Alcance da arma, exige arco |
-| Fireball | Mage | 1 | 3 | 4 | Alcance fixo de 1–3 células, independente da arma |
-
-A tabela de classe registra os IDs nos níveis dos eventos. A consulta
-à classe atual acumula os desbloqueios até o nível vigente. Ao aplicar
-os benefícios de um nível, a unidade registra o aprendizado permanente.
+O repertório une os dois conjuntos por ID, sem duplicidades. O catálogo,
+a aquisição e a união foram validados no console. O uso em batalha exige
+a validação descrita a seguir. A estrutura prevê habilidades ativas,
+passivas e de reação.
 
 ### 10.5. Validação de uso e alvos
 
@@ -813,9 +802,9 @@ Para alvos unitários, `SELF` seleciona o executor, `ALLY` inclui o
 executor se o alcance permitir, `ENEMY` exclui neutros e `ANY_UNIT`
 aceita unidades de qualquer equipe. O alvo precisa estar ativo, salvo
 quando a habilidade permite explicitamente atingir incapacitados.
-`EMPTY_CELL` e `ANY_CELL` estão definidos para a futura seleção de
-células. Os testes no console confirmaram as validações de uso,
-equipamento, alcance e alvo unitário.
+A seleção por célula é tratada na [seção 10.7](#107-habilidades-em-área).
+Os testes confirmaram as validações de uso, equipamento, alcance e alvo
+unitário.
 
 ### 10.6. Efeitos compostos
 
@@ -830,10 +819,6 @@ baseados na arma herdam seu escalonamento e tipo de dano. Efeitos
 independentes definem poder base, tipo e escalonamento próprios.
 Cada efeito pode exigir uma rolagem de acerto e configurar um
 modificador em pontos percentuais.
-
-- **Power Strike** usa um multiplicador de poder ofensivo de 1,5.
-- **Precise Shot** acrescenta 20 pontos percentuais à chance de acerto.
-- **Fireball** tem dano mágico independente, com poder base 6 e 100% de MAG.
 
 O cálculo soma o poder base do efeito à contribuição ofensiva. Para
 `WEAPON`, usa os atributos escalonados pela arma, seu poder e o poder da
@@ -860,21 +845,43 @@ inclusive quando a condição resulta em `SKIPPED`. O resolvedor
 central encaminha os efeitos pelo tipo e devolve `FAILED` para
 efeitos ausentes ou não reconhecidos.
 
-Os logs do tutorial confirmaram o contexto, o cálculo de dano e de
-precisão das três habilidades e a aplicação de dano não letal por
-Fireball, que reduziu o Goblin de 20 para 9 HP. O encadeamento já
-está no código e aguarda validação com Double Strike, uma habilidade
-temporária de teste. O resolvedor sinaliza HP zero no resultado.
-A atualização do estado de incapacitação na batalha ainda precisa
-ser integrada, assim como gasto de MP e ação, XP e interface.
+Em batalha, o mesmo fluxo processa dano, cura e ressurreição.
+A execução válida consome MP e ação uma única vez. A incapacitação é
+processada no momento do dano; a interface registra os resultados e
+a experiência da execução. As regressões de Double Strike e Life Drain
+confirmaram que o efeito dependente não executa quando o primeiro erra.
 
 ### 10.7. Habilidades em área
 
-A proposta futura separa o alcance de seleção, a área que determina as
-células atingidas e os efeitos aplicados às unidades. `SkillArea` é uma
-estrutura conceitual. Fogo amigo, acerto por alvo, dependências entre
-efeitos em área e XP para múltiplos alvos seguem em aberto. Fireball
-permanece de alvo único no protótipo inicial.
+`SkillArea` separa o alcance para selecionar o centro, a geometria do
+efeito e a elegibilidade dos destinatários. A distância até o centro
+é validada independentemente da distância até cada destinatário. A
+interface distingue centros selecionáveis, células da área e unidades
+elegíveis. Um centro inválido não executa a habilidade nem consome MP
+ou ação; uma execução válida cobra o custo uma vez, não por unidade.
+
+`SkillSystem` usa o mesmo fluxo de execução para alvos unitários e de
+área. Cada etapa de efeito registra seus resultados por destinatário.
+Os escopos `SINGLE_TARGET`, `PER_AFFECTED_UNIT` e `ONCE_PER_CAST` distinguem
+efeitos no alvo selecionado, em cada unidade elegível e uma vez por
+conjuração. Condições encadeadas podem consultar o resultado anterior
+por destinatário ou no conjunto, conforme o tipo de condição.
+
+`ExperienceSystem.calculate_skill_experience()` agrega os resultados
+elegíveis da conjuração antes de devolver uma única recompensa. Ignora
+efeitos pulados e filtra a elegibilidade pela relação entre executor e
+destinatário e pelo tipo de efeito. Consulte as [regras e valores de
+XP](sistema_de_classes.md#71-recompensas-vigentes-do-protótipo).
+
+Validações registradas no tutorial (§§15.23–15.27 e regressões em batalha):
+escopos e condições; dano em três alvos; centro inválido sem custo;
+um único gasto de MP e ação; XP agregado; Fireball de alvo único;
+Flame Burst atingindo aliados e adversários conforme seu Resource;
+Double Strike e Life Drain após a remoção do caminho legado. Os
+testes de XP de suporte confirmaram cura de aliado ou do executor e
+ressurreição de aliado como elegíveis, e cura de inimigo como inelegível.
+Esses testes de suporte não substituem a validação de todas as
+combinações de cura e ressurreição em área na interface.
 
 ------------------------------------------------------------------------
 
@@ -882,10 +889,10 @@ permanece de alvo único no protótipo inicial.
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados e IDs das habilidades aprendidas. |
+| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados e IDs das habilidades dominadas. |
 | `unitClass.gd` | Resource de classe com identificação, estágio, movimento, poder, permissões de equipamento e tabela de progressão. |
 | `classDatabase.gd` | Autoload que carrega os Resources de classe de `res://data/classes/` e os indexa por ID. |
-| `classLevelData.gd` | Benefícios de um nível, incluindo IDs de habilidades desbloqueadas e aprendidas. |
+| `classLevelData.gd` | Benefícios de um nível, incluindo IDs de habilidades desbloqueadas e dominadas. |
 | `experienceSystem.gd` | Curva de XP e cálculo de recompensas por resultado de combate. |
 | `skill.gd` | Resource com categoria, custo, alcance, alvos, requisitos e efeitos. A definição pode ser compartilhada por várias classes. |
 | `skillDatabase.gd` | Autoload que carrega definições de `res://data/skills` e as indexa por ID. Inicializa entre `ItemDatabase` e `ClassDatabase`. |
@@ -957,16 +964,18 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 - Painel com dados de classe, atributos, níveis e XP.
 - Experiência em combate e ressurreição, subida automática de nível e crescimento determinístico.
 - Validação de múltiplos níveis acumulados e de HP zero durante o level up.
-- Catálogo de habilidades, desbloqueio, aprendizado e validação de uso e alvos.
-- Carregamento dos efeitos de dano, contexto de execução, cálculo de dano e precisão e resolução de dano não letal validados no console.
+- Catálogo de habilidades, desbloqueio, domínio e validação de uso e alvos.
+- Uso de habilidades unitárias e em área em batalha, com validação de alvo, aplicação dos efeitos, consumo de recursos e XP.
+- Regressões de encadeamento de dano e cura, escopos de efeito e XP de suporte no tutorial.
+- Menu inicial e ciclo vitória → jogar novamente ou voltar ao menu → iniciar outra batalha; derrota e rolagem de listas extensas não foram cobertas por essa validação.
 
 ### 13.2. Próximas etapas
 
-1. Validar o encadeamento com Double Strike e implementar `HealEffect` para testar a composição de dano e cura.
-2. Integrar incapacitação, consumo de MP e ação, XP e interface ao uso de habilidades em batalha.
-3. Validar ataques adicionais por SPD e a consolidação de XP da troca. A revisão anterior também registrou a conferência do cajado de Elara em batalha, incluindo reação e MP.
+1. Confirmar no log o XP da tentativa de Double Strike que erra o primeiro golpe, se a linha apenas não entrou no recorte. Não há bug de XP confirmado nesse cenário.
+2. Definir o módulo 16 (efeitos de status): duração, acumulação, reaplicação, resistência e processamento por turno. A separação entre definição e instância é proposta, não implementação concluída.
+3. Concluir os testes pendentes de ataques adicionais por SPD, reações e custos de MP.
 4. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
-5. Integrar inventário à campanha e implementar consumíveis, Suprimentos e as interfaces correspondentes.
+5. Integrar inventário à campanha e implementar consumíveis, Suprimentos e interfaces correspondentes.
 
 ### 13.3. Marcos do protótipo V0.1
 
@@ -984,7 +993,7 @@ validação do protótipo.
 | Campanha experimental | Janeiro de 2027 |
 | Protótipo integrado V0.1 | Fevereiro de 2027, com referência em 15/02/2027 |
 
-Após concluir as habilidades, o roteiro prevê efeitos em área e
+Após as validações das habilidades unitárias e em área, o roteiro prevê
 condições especiais, movimentação por caminhos com obstáculos e terreno,
 refinamento do combate e da IA, promoções e gerenciamento do grupo.
 Mapas configuráveis, objetivos, salvamento e carregamento conectam as
@@ -1044,8 +1053,7 @@ O protótipo já possui:
 -   Interface básica de informações da unidade.
 
 O protótipo inclui classes iniciais, equipamento por categoria, níveis,
-experiência e progressão determinística de atributos. O catálogo, a
-aquisição e as validações de habilidades já foram exercitados no console.
-O cálculo e a resolução de dano não letal por habilidade foram
-validados no console. O encadeamento aguarda validação, seguido pela
-integração ao fluxo de batalha. A promoção segue planejada.
+experiência e progressão determinística de atributos. Habilidades unitárias e em área já foram exercitadas em batalha. A build
+continua identificada como `v0.1-alpha-dev`, não como alfa publicada.
+A promoção segue planejada. A seção 13 distingue as validações concluídas
+das próximas etapas.
