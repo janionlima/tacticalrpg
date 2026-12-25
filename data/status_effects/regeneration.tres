@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://nuq2qvicmibn"]
+
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_si4ia"]
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="2_yow4f"]
+
+[sub_resource type="Resource" id="Resource_lquwl"]
+script = ExtResource("1_si4ia")
+action_type = 1
+amount = 4
+metadata/_custom_type_script = "uid://c4qryd0m1p4t2"
+
+[resource]
+script = ExtResource("2_yow4f")
+id = "regeneration"
+status_name = "Regeneration"
+description = "Recupera gradualmente o HP da unidade alvo"
+nature = 0
+turn_start_actions = Array[ExtResource("1_si4ia")]([SubResource("Resource_lquwl")])
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"

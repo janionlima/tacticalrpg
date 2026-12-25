@@ -6,7 +6,7 @@ const MAP_HEIGHT = 6
 const TILE_WIDTH = 64
 const TILE_HEIGHT = 32
 
-const MAP_ORIGIN = Vector2(480,75)
+const MAP_ORIGIN = Vector2(400,75)
 
 const COUNTERATTACK_CHANCE = 50
 
@@ -118,22 +118,27 @@ var party_inventory: Inventory = Inventory.new()
 
 #UI do UnitInfoPanel
 @onready var unit_info_panel: PanelContainer = $CanvasLayer/UnitInfoPanel
-@onready var name_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/NameLabel
-@onready var team_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/TeamLabel
-@onready var hp_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/HPLabel
-@onready var new_turno_button: Button = $CanvasLayer/UnitInfoPanel/InfoVBox/NewTurnButton
-@onready var turn_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/TurnLabel
-@onready var class_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassLabel
-@onready var mp_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/MPLabel
-@onready var weapon_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/WeaponLabel
-@onready var attack_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/AttackRangeLabel
-@onready var movement_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/MovementRangeLabel
-@onready var class_power_label: Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassPowerLabel
-@onready var attributes_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/AttributesLabel
-@onready var global_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/GlobalLevelLabel
-@onready var class_level_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ClassLevelLabel
-@onready var experience_label:Label = $CanvasLayer/UnitInfoPanel/InfoVBox/ExperienceLabel
-@onready var battle_log_button: Button = $CanvasLayer/UnitInfoPanel/InfoVBox/BattleLogButton
+@onready var name_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/NameLabel
+@onready var team_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/TeamLabel
+@onready var hp_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/HPLabel
+@onready var mp_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/MPLabel
+@onready var new_turno_button: Button = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/NewTurnButton
+@onready var battle_log_button: Button = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/BattleLogButton
+@onready var turn_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/TurnLabel
+#ABA resumo
+@onready var class_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox/ClassLabel
+@onready var weapon_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox/WeaponLabel
+@onready var attack_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox/AttackRangeLabel
+@onready var movement_range_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox/MovementRangeLabel
+@onready var status_text: RichTextLabel = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox/StatusText
+
+#Aba Detalhes
+@onready var global_level_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox/GlobalLevelLabel
+@onready var class_level_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox/ClassLevelLabel
+@onready var experience_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox/ExperienceLabel
+@onready var class_power_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox/ClassPowerLabel
+@onready var attributes_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox/AttributesLabel
+
 
 #UI do ActionPanel
 @onready var action_panel: PanelContainer = $CanvasLayer/ActionPanel
@@ -179,9 +184,12 @@ func _draw() -> void:
 		
 		if i == selected_unit_index and is_unit_active(i):
 			draw_selected_unit(cell)
+	
+	for unit in units:
+		draw_unit_statuses(unit)
 
 func _ready() -> void:
-	action_panel.resized.connect(update_Action_panel_position)
+	action_panel.resized.connect(update_action_panel_position)
 	skill_panel.resized.connect(update_skill_panel_position)
 	new_turno_button.pressed.connect(reset_turn)
 	battle_log_button.toggled.connect(_on_battle_log_button_toggled)
@@ -214,11 +222,19 @@ func _ready() -> void:
 		if unit.team == Team.ENEMIES:
 			unit.equip_weapon("short_sword", party_inventory)
 	
-	update_action_panel()
+	# Habilidades temporárias para validação do StatusSystem
+	units[0].learned_skills.append("war_cry")
+	units[2].learned_skills.append("purify")
+	units[2].learned_skills.append("sleep")
+	units[3].learned_skills.append("poison_arrow")
+	
+	
+	
+	start_turn(Team.ALLIES)
 
 func _on_attack_button_pressed() -> void:
-	if not can_selected_unit_act():
-		print("Esta unidade não pode realizar ações")
+	if not can_selected_unit_attack():
+		print("Esta unidade não pode realizar atacar")
 		return
 	
 	clear_action_selection()
@@ -499,7 +515,7 @@ func set_battle_log_visible(is_visible: bool) -> void:
 	battle_log_button.set_pressed_no_signal(is_visible)
 	update_action_panel()
 
-func update_Action_panel_position() -> void:
+func update_action_panel_position() -> void:
 	if not can_selected_unit_act():
 		return
 	
@@ -590,6 +606,17 @@ func update_skill_panel_position()-> void:
 		skill_size,
 		available_rect
 	)
+
+func get_status_color(status: StatusEffect) -> Color:
+	match status.nature:
+		StatusEffect.StatusNature.POSITIVE:
+			return Color.LIGHT_GREEN
+
+		StatusEffect.StatusNature.NEGATIVE:
+			return Color.TOMATO
+
+		_:
+			return Color.LIGHT_GRAY
 
 func _process(_delta: float) -> void:
 	var mouse_pos = get_local_mouse_position()
@@ -841,6 +868,8 @@ func get_skill_use_error_message(
 			return "O alvo precisa estar incapacitado!"
 		SkillSystem.SkillUseResult.UNIT_INACTIVE:
 			return "Esta unidade não pode executar ações!"
+		SkillSystem.SkillUseResult.STATUS_RESTRICTED:
+			return "Esta habilidade está impedida por um efeito de status!"
 		_:
 			return "Não foi possível utilizar a habilidade!"
 
@@ -862,6 +891,88 @@ func format_unit_attributes(unit: Unit) -> String:
 		unit.get_attribute(Unit.ATTRIBUTE_DEX),
 		unit.get_attribute(Unit.ATTRIBUTE_SPD)
 	])
+
+func format_unit_statuses(unit: Unit) -> String:
+	var lines: Array[String] = []
+
+	lines.append("[b]Status[/b]")
+
+	for instance in unit.get_active_statuses():
+		if instance.is_expired():
+			continue
+
+		var status = instance.status
+		var status_line: String = status.status_name
+		var color: Color = get_status_color(status)
+
+		if instance.stack_count > 1:
+			status_line += " x%d" % instance.stack_count
+
+		if instance.is_timed():
+			if instance.remaining_turns == 1:
+				status_line += " — 1 turno"
+			else:
+				status_line += " — %d turnos" % (
+					instance.remaining_turns
+				)
+		else:
+			status_line += " — Indefinido"
+
+		lines.append(
+			"[color=#%s]%s[/color]" % [
+				color.to_html(false),
+				status_line
+			]
+		)
+
+	if lines.size() == 1:
+		lines.append("Nenhum")
+
+	return "\n".join(lines)
+
+func draw_unit_statuses(unit: Unit) -> void:
+	if not unit.is_active():
+		return
+		
+	var colors: Array[Color] = []
+	
+	for instance in unit.get_active_statuses():
+		if instance.is_expired():
+			continue
+			
+		var color = get_status_color(instance.status)
+		
+		if not colors.has(color):
+			colors.append(color)
+			
+	if colors.is_empty():
+		return
+	
+	var center = grid_to_screen(unit.cell)
+	var spacing: float = 10.0
+	var radius: float = 3.5
+	
+	var total_width: float = (
+		(colors.size() - 1) * spacing
+	)
+	
+	for i in range(colors.size()):
+		var position = center + Vector2(
+			i * spacing - total_width / 2.0,
+			-30.0
+		)
+		
+		draw_circle(
+			position,
+			radius + 1.0,
+			Color("#252525")
+		)
+		
+		draw_circle(
+			position,
+			radius,
+			colors[i]
+		)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if battle_ended:
@@ -937,6 +1048,8 @@ func _unhandled_input(event: InputEvent) -> void:
 							log_battle("Selecione uma unidade inimiga!", Color.YELLOW)
 						elif not is_unit_active(clicked_unit_index):
 							log_battle("Esta unidade não pode ser atacada!", Color.YELLOW)
+						elif not attacker.can_perform_basic_attack():
+							log_battle("Esta unidade está impedida de atacar!", Color.YELLOW, true)
 						elif not can_attack(attacker, target):
 							log_battle("Alvo fora do alcance do ataque!", Color.YELLOW)						
 						else:
@@ -1125,6 +1238,42 @@ func print_skill_execution_result(
 				message = "%s retornou ao combate!" % target_name
 				log_battle(message, Color.LIGHT_GREEN, true)
 			
+			if effect_result.applied_status != null:
+				var status_name = effect_result.applied_status.status_name
+				
+				match effect_result.status_application_result:
+					StatusSystem.ApplyResult.APPLIED:
+						message = "%s recebeu o efeito de %s!" % [
+							target_name,
+							status_name
+						]
+					
+					StatusSystem.ApplyResult.REFRESHED:
+						message = "O efeito de %s em %s foi renovado!" % [
+							status_name,
+							target_name
+						]
+					
+					StatusSystem.ApplyResult.STACKED:
+						message = "%s recebeu uma acumulaçaõ de %s!" % [
+							target_name,
+							status_name
+						]
+					
+					StatusSystem.ApplyResult.EXTENDED:
+						message = "O efeito de %s em %s foi prolongado!" % [
+							status_name,
+							target_name
+						]
+				log_battle(message, Color.LIGHT_BLUE, true)
+				
+			for status in effect_result.removed_statuses:
+				message = "%s perdeu o efeito de %s!" % [
+					target_name,
+					status.status_name
+				]
+				log_battle(message, Color.LIGHT_BLUE, true)
+			
 	
 	if not has_attempted_effect:
 		log_battle(
@@ -1138,6 +1287,47 @@ func print_skill_execution_result(
 		context.caster.mp,
 		"/",
 		context.caster.max_mp
+		)
+
+func print_status_action_result(
+	unit: Unit,
+	result: StatusActionResult
+) -> void:
+	if result.damage_applied > 0:
+		log_battle(
+			"%s sofreu %d pontos de dano por %s!" % [
+				unit.unit_name,
+				result.damage_applied,
+				result.status_name
+			],
+			Color.ORANGE,
+			true
+		)
+	
+	if result.hp_restored > 0:
+		log_battle(
+			"%s recuperou %d HP por %s!" % [
+				unit.unit_name,
+				result.hp_restored,
+				result.status_name
+			],
+			Color.LIGHT_GREEN,
+			true
+		)
+	
+	if result.incapacitated:
+		log_battle(
+			unit.unit_name + " foi incapacitado!",
+			Color.TOMATO,
+			true
+		)
+		log_battle(
+			"Tempo restante para %s: %d turnos!" % [
+				unit.unit_name,
+				unit.incapacitation_turns
+			],
+			Color.YELLOW,
+			true
 		)
 
 func update_unit_info(unit_index: int = -1):
@@ -1157,6 +1347,7 @@ func update_unit_info(unit_index: int = -1):
 		global_level_label.text = ""
 		class_level_label.text = ""
 		experience_label.text = ""
+		status_text.hide()
 		return
 	
 	var unit = units[index_to_display]
@@ -1181,6 +1372,10 @@ func update_unit_info(unit_index: int = -1):
 	movement_range_label.text = "Movimentação: %d" % unit.get_movement_range()
 	class_power_label.text = "Poder da classe: %d" % unit.get_class_attack_power()
 	attributes_label.text = format_unit_attributes(unit)
+	status_text.show()
+	var status_text_formatado = format_unit_statuses(unit)
+	if status_text.text != status_text_formatado:
+		status_text.text = status_text_formatado
 	
 	if unit.has_class():
 		global_level_label.text = "Nível Global: %d" % unit.global_level
@@ -1210,7 +1405,7 @@ func update_action_panel() -> void:
 	action_panel.visible = ( can_act and not selecting_target)
 	
 	move_button.disabled = not can_select_unit_move()
-	attack_button.disabled = not can_act
+	attack_button.disabled = not can_selected_unit_attack()
 	skills_button.disabled = not can_act
 	wait_button.disabled = not can_act
 	items_button.disabled = true
@@ -1221,11 +1416,16 @@ func update_action_panel() -> void:
 	
 	var unit = units[selected_unit_index]
 	
+	skills_button.disabled = (
+		unit.has_action_restriction(StatusEffect.ActionRestriction.TECHNIQUE)
+		and unit.has_action_restriction(StatusEffect.ActionRestriction.MAGIC)
+	)
+	
 	action_title_label.text = (
 		"Ações - " + unit.unit_name
 	)
 	
-	update_Action_panel_position()
+	update_action_panel_position()
 
 func clear_action_selection() -> void:
 	current_action_mode = ActionMode.NONE
@@ -1284,11 +1484,47 @@ func update_hovered_unit_info() -> void:
 			return
 	update_unit_info()
 
+func begin_team_status_turn(team: Team) -> void:
+	for unit in units:
+		if unit.team != team:
+			continue
+		
+		var results = StatusSystem.begin_unit_turn(unit)
+		
+		for result in results:
+			print_status_action_result(unit, result)
+
+func end_team_status_turn(team: Team) -> void:
+	for unit in units:
+		if unit.team != team:
+			continue
+		
+		var expirations = StatusSystem.end_unit_turn(unit)
+		
+		for expiration in expirations:
+			log_battle(
+				"%s: o efeito de  %s expirou!" % [
+					unit.unit_name,
+					expiration.instance.status.status_name
+				],
+				Color.LIGHT_BLUE
+			)
+			for result in expiration.action_results:
+				print_status_action_result(unit, result)
+		
+	check_game_over()
+	check_victory()
+
 func reset_turn() ->void:
 	if battle_ended:
 		return
 
 	if current_turn_team != Team.ALLIES:
+		return
+	
+	end_team_status_turn(Team.ALLIES)
+	
+	if battle_ended:
 		return
 	
 	print("Encerrando turno de Aliados!")
@@ -1327,11 +1563,20 @@ func start_turn(team: Team) -> void:
 				
 				if units[i].incapacitation_turns <= 0:
 					units[i].is_alive = false
+					units[i].clear_statuses()
+					
 					message = (
 						units[i].unit_name + " morreu definitivamente!"
 					)
 					log_battle(message, Color.TOMATO)
 			
+	begin_team_status_turn(current_turn_team)
+	check_game_over()
+	check_victory()
+	
+	if battle_ended:
+		return
+	
 	update_unit_info()
 	update_turn_info()
 	update_action_panel()
@@ -1366,8 +1611,10 @@ func run_enemy_turn() ->void:
 					enemy.cell = destination
 					enemy.has_moved = true
 					print(enemy.unit_name, " se moveu para ", destination)
-
-				if can_attack(enemy, target):
+					
+				if not enemy.can_perform_basic_attack():
+					print(enemy.unit_name," está impedido de atacar!")
+				elif can_attack(enemy, target):
 					print(enemy.unit_name, " está ao alcance do ataque!")
 					attack(i, target_index)
 					if battle_ended:
@@ -1378,6 +1625,12 @@ func run_enemy_turn() ->void:
 				print(enemy.unit_name, " não encontrou aliados!")	
 	
 	print("Turno dos inimigos concluído!")
+	
+	end_team_status_turn(Team.ENEMIES)
+	
+	if battle_ended:
+		return
+	
 	start_turn(Team.ALLIES)
 
 func find_nearest_ally(enemy_cell: Vector2i) -> int:
@@ -1397,6 +1650,10 @@ func find_nearest_ally(enemy_cell: Vector2i) -> int:
 
 func find_best_move(enemy: Unit, target_cell: Vector2i) -> Vector2i:
 	var origin := enemy.cell
+	
+	if not enemy.can_perform_movement():
+		return origin
+	
 	var min_range := enemy.get_min_attack_range()
 	var max_range := enemy.get_max_attack_range()
 	var distance := grid_distance(origin, target_cell)
@@ -1423,6 +1680,15 @@ func find_best_move(enemy: Unit, target_cell: Vector2i) -> Vector2i:
 	return best_cell
 	
 func can_attack(attacker: Unit, target: Unit) -> bool:
+	if attacker == null or target == null:
+		return false
+	
+	if not attacker.can_perform_basic_attack():
+		return false
+	
+	if not target.is_active():
+		return false
+	
 	var distance := grid_distance(attacker.cell, target.cell)
 	return attacker.is_Attack_range_valid(distance)
 	
@@ -1453,7 +1719,18 @@ func can_select_unit_move() -> bool:
 	
 	var unit = units[selected_unit_index]
 	
-	return not unit.has_moved
+	return (
+		not unit.has_moved
+		and unit.can_perform_movement()
+	)
+
+func can_selected_unit_attack() -> bool:
+	if not can_selected_unit_act():
+		return false
+
+	var unit = units[selected_unit_index]
+
+	return unit.can_perform_basic_attack()
 
 func attack(attacker_index:int, target_index: int) -> void:
 	if not is_unit_active(attacker_index):
@@ -1484,14 +1761,21 @@ func attack(attacker_index:int, target_index: int) -> void:
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
-		if attacker.has_speed_advantage(target):
+		if (
+			attacker.has_speed_advantage(target)
+			and can_attack(attacker, target)
+		):
 			message = attacker.unit_name + " realizou um ataque adicional!"
 			log_battle(message, Color.WHITE, true)
 			attacker_result = merge_attack_results(
 				attacker_result,
 				resolve_attack_damage(attacker_index, target_index) 				
 				)			
-		elif counterattack_performed and target.has_speed_advantage(attacker):
+		elif (
+			counterattack_performed 
+			and target.has_speed_advantage(attacker)
+			and can_attack(target, attacker)
+		):
 			message = target.unit_name + " realizou um ataque adicional!"
 			log_battle(message, Color.WHITE, true)
 			defender_result = merge_attack_results(defender_result, resolve_attack_damage(target_index, attacker_index))
@@ -1540,7 +1824,7 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> AttackResu
 	
 	if roll_to_hit(attacker, target):
 		var damage = attacker.calculate_attack_damage(target)
-		var damage_applied = target.take_damage(damage)
+		var damage_applied = target.take_damage(damage, attacker.get_weapon_damage_type())
 		
 		if damage_applied > 0:
 			result = AttackResult.DAMAGED
@@ -1722,3 +2006,29 @@ func check_victory()-> void:
 		update_unit_info()
 		update_action_panel()
 		queue_redraw()
+
+func test_status_skill_xp(
+	caster: Unit,
+	target: Unit,
+	effect: SkillEffect
+) -> int:
+
+	var test_skill = Skill.new()
+	test_skill.effects.append(effect)
+
+	var context = SkillExecutionContext.new(
+		caster,
+		test_skill,
+		target
+	)
+
+	SkillSystem.resolve_skill_effects(context)
+
+	var result = SkillExecutionResult.new(
+		SkillSystem.SkillUseResult.SUCCESS
+	)
+
+	result.context = context
+	result.action_consumed = true
+
+	return ExperienceSystem.calculate_skill_experience(result)

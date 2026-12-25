@@ -19,6 +19,7 @@ const FOLLOW_UP_SPD_THRESHOLD = 4
 const BASE_ACCESSORY_SLOTS = 2
 const DEFAULT_MOVEMENT_RANGE: int = 3
 const INCAPACITATION_LIMIT = 3
+const DAMAGE_TYPE_UNTYPED: int = -1
 
 #Atributos primários
 var base_attributes: Dictionary = {
@@ -58,11 +59,11 @@ var class_levels: Dictionary[String, int] = {}
 
 var max_hp: int:
 	get:
-		return 10 + (get_attribute(ATTRIBUTE_VIT) * 2)
+		return 10 + (get_attribute(ATTRIBUTE_VIT, false) * 2)
 
 var max_mp: int:
 	get:
-		return get_attribute(ATTRIBUTE_MAG) * 2
+		return get_attribute(ATTRIBUTE_MAG, false) * 2
 
 #Estado durante a batalha
 var has_moved: bool = false
@@ -70,6 +71,8 @@ var has_acted: bool = false
 var is_alive: bool = true
 var is_incapacitated: bool = false
 var incapacitation_turns: int = 0
+
+var _active_statuses: Dictionary[String, StatusEffectInstance] = {}
 
 #Equipamento
 var equipped_weapon: Weapon = null
@@ -108,26 +111,42 @@ func _init(
 		hp = max_hp if initial_hp < 0 else clamp(initial_hp, 0, max_hp)
 		mp = max_mp if initial_mp < 0 else clamp(initial_mp, 0, max_mp)
 
-func get_attribute(attribute: String) -> int:
+func get_attribute(
+	attribute: String,
+	include_status_modifiers: bool = true
+) -> int:
 	if not base_attributes.has(attribute):
 		push_error("Atributo inexistente: " + attribute)
 		return 0
 	
-	return ( base_attributes[attribute] 
-	+ progression_bonuses[attribute]
-	+ get_equipment_bonus(attribute))
+	var total: int = ( 
+		base_attributes[attribute] 
+		+ progression_bonuses[attribute]
+		+ get_equipment_bonus(attribute)
+	)
 	
+	if include_status_modifiers:
+		total += get_status_attribute_modifier(attribute)
+	
+	return maxi(0, total)
 
-func take_damage(amount: int) -> int:
+func take_damage(
+	amount: int,
+	damage_type: int = DAMAGE_TYPE_UNTYPED
+) -> int:
+
 	if amount <= 0 or not is_active():
 		return 0
-	
+
 	var actual_damage = mini(amount, hp)
 	hp -= actual_damage
-	
+
+	if actual_damage > 0:
+		_process_status_removal_on_damage(damage_type)
+
 	if hp == 0:
 		_incapacitated()
-	
+
 	return actual_damage
 
 func heal(amount: int) -> int:
@@ -676,6 +695,7 @@ func _incapacitated() -> void:
 	hp = 0
 	is_incapacitated = true
 	incapacitation_turns = INCAPACITATION_LIMIT
+	_process_statuses_on_incapacitation()
 	
 func is_ally_of(other: Unit) -> bool:
 	if other == null:
@@ -691,3 +711,120 @@ func is_enemy_of(other: Unit) -> bool:
 		return false
 	
 	return team != other.team
+
+func has_status(status_id: String) -> bool:
+	return _active_statuses.has(status_id)
+
+func get_status_instance(status_id: String) -> StatusEffectInstance:
+	return _active_statuses.get(status_id, null)
+	
+func get_active_statuses() -> Array[StatusEffectInstance]:
+	var result: Array[StatusEffectInstance] = []
+	result.assign(_active_statuses.values())
+	return result
+
+func add_status_instance(instance: StatusEffectInstance) -> bool:
+	if instance == null:
+		return false
+	
+	if instance.status == null:
+		return false
+	
+	var status_id : String = instance.status.id
+	
+	if status_id.is_empty():
+		return false
+	
+	if has_status(status_id):
+		return false
+	
+	if instance.is_expired():
+		return false
+	
+	_active_statuses[status_id] = instance
+	
+	return true
+
+func remove_status_instance(status_id: String) -> bool:
+	return _active_statuses.erase(status_id)
+
+func get_status_count() -> int:
+	return _active_statuses.size()
+
+func clear_statuses() -> void:
+	_active_statuses.clear()
+
+func get_status_attribute_modifier(attribute: String) -> int:
+	var total: int = 0
+	
+	if not is_alive or is_incapacitated:
+		return total
+	
+	for instance in get_active_statuses():
+		if instance.is_expired():
+			continue
+		
+		var modifier: int  = instance.status.attribute_modifiers.get(
+			attribute,
+			0
+		)
+		
+		total += modifier * instance.stack_count
+	
+	return total
+
+func _process_statuses_on_incapacitation() -> void:
+	for instance in get_active_statuses():
+		if instance.status.persists_on_incapacitation:
+			instance.counts_down_this_turn = false
+		else:
+			remove_status_instance(instance.status.id)
+	
+func has_action_restriction(restriction: int) -> bool:
+	if not is_active():
+		return false
+
+	for instance in get_active_statuses():
+		if instance.is_expired():
+			continue
+
+		if (instance.status.action_restrictions & restriction) != 0:
+			return true
+
+	return false
+
+func can_perform_movement() -> bool:
+	return(
+		is_active() and not has_action_restriction(StatusEffect.ActionRestriction.MOVEMENT)
+	)
+
+func can_perform_basic_attack() -> bool:
+	return(
+		is_active() and not has_action_restriction(StatusEffect.ActionRestriction.BASIC_ATTACK)
+	)
+	
+func _process_status_removal_on_damage(
+	damage_type: int
+) -> void:
+
+	var triggers: int = (
+		StatusEffect.RemovalTrigger.ON_ANY_DAMAGE
+	)
+
+	match damage_type:
+		Weapon.DamageType.PHYSICAL:
+			triggers |= (
+				StatusEffect.RemovalTrigger.ON_PHYSICAL_DAMAGE
+			)
+
+		Weapon.DamageType.MAGICAL:
+			triggers |= (
+				StatusEffect.RemovalTrigger.ON_MAGICAL_DAMAGE
+			)
+
+	for instance in get_active_statuses():
+		if instance.is_expired():
+			continue
+
+		if (instance.status.removal_triggers & triggers) != 0:
+			remove_status_instance(instance.status.id)

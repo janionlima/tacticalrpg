@@ -13,6 +13,7 @@ script = ExtResource("2_xb4l4")
 id = "revive"
 skill_name = "Revive"
 description = "Ressuscita um aliado incapacitado, restaurando 50% de seu HP máximo."
+activation_type = 1
 mp_cost = 6
 target_type = 1
 can_target_incapacitated = true

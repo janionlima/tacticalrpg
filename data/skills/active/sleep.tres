@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c611s4i82lkld"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_aeij5"]
+[ext_resource type="Script" uid="uid://dpohgjwhvonox" path="res://applyStatusEffect.gd" id="2_4c40c"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_ibonv"]
+[ext_resource type="Resource" uid="uid://dxvr0bc58qnno" path="res://data/status_effects/sleep.tres" id="3_vvfs1"]
+
+[sub_resource type="Resource" id="Resource_4c40c"]
+script = ExtResource("2_4c40c")
+status = ExtResource("3_vvfs1")
+metadata/_custom_type_script = "uid://dpohgjwhvonox"
+
+[resource]
+script = ExtResource("2_ibonv")
+id = "sleep"
+skill_name = "Sleep"
+description = "Induz um inimigo a um estado temporário de sono."
+activation_type = 1
+mp_cost = 4
+max_range = 3
+effects = Array[ExtResource("1_aeij5")]([SubResource("Resource_4c40c")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

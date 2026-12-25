@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://oyrsl7idr2tp"]
+
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="1_utwba"]
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_wjwqn"]
+
+[resource]
+script = ExtResource("1_utwba")
+id = "silence"
+status_name = "Silence"
+description = "Impede a utilização de habilidades mágicas."
+nature = 1
+duration_mode = 1
+stacking_policy = 0
+action_restrictions = 8
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"

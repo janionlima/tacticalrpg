@@ -22,6 +22,11 @@ var revived_target: bool = false
 var target: Unit = null
 var source_effect: SkillEffect = null
 
+var applied_status: StatusEffect = null
+var status_application_result: int = -1
+
+var removed_statuses: Array[StatusEffect] = []
+
 func _init(
 	initial_result: ResultType = ResultType.NO_EFFECT
 ) -> void:

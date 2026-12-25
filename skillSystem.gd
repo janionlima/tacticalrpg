@@ -19,7 +19,8 @@ enum SkillUseResult {
 	OUT_OF_RANGE,
 	TARGET_NOT_INCAPACITATED,
 	INVALID_TARGET_CELL,
-	TARGET_CELL_OCCUPIED
+	TARGET_CELL_OCCUPIED,
+	STATUS_RESTRICTED
 }
 
 static func validate_skill_use(
@@ -42,6 +43,24 @@ static func validate_skill_use(
 	
 	if not unit.is_active():
 		return SkillUseResult.UNIT_INACTIVE
+	
+	match skill.activation_type:
+		Skill.ActivationType.MAGIC:
+			if unit.has_action_restriction(
+				StatusEffect.ActionRestriction.MAGIC
+			):
+				return SkillUseResult.STATUS_RESTRICTED
+
+		Skill.ActivationType.TECHNIQUE:
+			if unit.has_action_restriction(
+				StatusEffect.ActionRestriction.TECHNIQUE
+			):
+				return SkillUseResult.STATUS_RESTRICTED
+	
+	var uses_weapon: bool = (skill.requires_weapon or not skill.required_weapon_categories.is_empty())
+	
+	if uses_weapon and unit.has_action_restriction(StatusEffect.ActionRestriction.WEAPON_SKILL):
+		return SkillUseResult.STATUS_RESTRICTED
 	
 	if unit.has_acted:
 		return SkillUseResult.ALREADY_ACTED
@@ -354,7 +373,7 @@ static func resolve_damage_effect(
 	if damage <= 0:
 		return SkillEffectResult.new(SkillEffectResult.ResultType.NO_EFFECT)
 	
-	var applied_damage = target.take_damage(damage)
+	var applied_damage = target.take_damage(damage, get_damage_effect_type(caster, effect))
 	
 	if applied_damage <= 0:
 		return SkillEffectResult.new(SkillEffectResult.ResultType.NO_EFFECT)
@@ -384,6 +403,10 @@ static func resolve_scoped_effect_execution(
 			result = resolve_heal_effect(context, effect, target)
 		elif effect is ReviveEffect:
 			result = resolve_revive_effect(context, effect, target)
+		elif effect is ApplyStatusEffect:
+			result = resolve_apply_status_effect(context,effect, target)
+		elif effect is RemoveStatusEffect:
+			result = resolve_remove_status_effect(context,effect, target)
 		else:
 			result = SkillEffectResult.new(SkillEffectResult.ResultType.FAILED)
 			result.message = "Tipo de efeito não suportado"
@@ -847,3 +870,139 @@ static func execute_skill_target(
 	)
 	
 	return execute_validated_skill_context(context)
+
+static func resolve_apply_status_effect(
+	context: SkillExecutionContext,
+	effect: ApplyStatusEffect,
+	explicit_target: Unit = null
+) -> SkillEffectResult:
+	
+	var target = explicit_target
+	
+	if target == null:
+		target = context.get_effect_target(effect)
+	
+	if target == null or effect.status == null:
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.FAILED
+		)
+	
+	if effect.status.id.is_empty():
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.FAILED
+		)
+	
+	if not target.is_active():
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.FAILED
+		)
+	
+	if randi_range(1, 100) > effect.application_chance:
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.MISSED
+		)
+	
+	var application_result = StatusSystem.apply_status(
+		target,
+		effect.status,
+		context.caster
+	)
+	
+	var result = SkillEffectResult.new()
+	
+	result.status_application_result = application_result
+	
+	match application_result:
+		StatusSystem.ApplyResult.APPLIED, \
+		StatusSystem.ApplyResult.REFRESHED, \
+		StatusSystem.ApplyResult.STACKED, \
+		StatusSystem.ApplyResult.EXTENDED:
+			result.result_type = (
+				SkillEffectResult.ResultType.SUCCESS
+			)
+			result.applied_status = effect.status
+			
+		StatusSystem.ApplyResult.NO_CHANGE:
+			result.result_type = (
+				SkillEffectResult.ResultType.NO_EFFECT
+			)
+			
+		StatusSystem.ApplyResult.INVALID:
+			result.result_type = (
+				SkillEffectResult.ResultType.FAILED
+			)
+	
+	return result
+
+static func matches_status_removal_filter(
+	status: StatusEffect,
+	effect: RemoveStatusEffect
+) -> bool:
+	
+	if status == null or effect == null:
+		return false
+		
+	match effect.removal_mode:
+		RemoveStatusEffect.RemovalMode.SPECIFIC_STATUS:
+			return (
+				effect.status != null
+				and status.id == effect.status.id
+			)
+			
+		RemoveStatusEffect.RemovalMode.BY_NATURE:
+			return status.nature == effect.status_nature
+			
+		RemoveStatusEffect.RemovalMode.ALL:
+			return true
+		
+	return false
+
+static func resolve_remove_status_effect(
+	context: SkillExecutionContext,
+	effect: RemoveStatusEffect,
+	explicit_target: Unit = null
+) -> SkillEffectResult:
+	
+	var target = explicit_target
+	
+	if target == null:
+		target = context.get_effect_target(effect)
+	
+	if target == null or not target.is_active():
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.FAILED
+		)
+	
+	if effect.removal_mode == (
+		RemoveStatusEffect.RemovalMode.SPECIFIC_STATUS
+	):
+		if effect.status == null:
+			return SkillEffectResult.new(
+				SkillEffectResult.ResultType.FAILED
+			)
+		
+	var result = SkillEffectResult.new(
+		SkillEffectResult.ResultType.NO_EFFECT
+	)
+	
+	for instance in target.get_active_statuses():
+		if not matches_status_removal_filter(
+			instance.status,
+			effect
+		):
+			continue
+		
+		if StatusSystem.remove_status(
+			target,
+			instance.status.id
+		):
+			result.removed_statuses.append(
+				instance.status
+			)
+		
+	if not result.removed_statuses.is_empty():
+		result.result_type = (
+			SkillEffectResult.ResultType.SUCCESS
+		)
+	
+	return result

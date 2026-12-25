@@ -1,6 +1,6 @@
 # RPG Tático — Sistema de classes e progressão
 
-**Revisão:** 2.5 — 19/12/2026
+**Revisão:** 2.6 — 22/12/2026
 
 Este documento é a referência de design. A [arquitetura](arquitetura_rpg_tatico.md#10-classes-progressão-e-habilidades)
 descreve a implementação, a integração e os testes do protótipo.
@@ -276,7 +276,7 @@ garante a retenção após a promoção.
 | --- | ---: | --- |
 | Double Strike | 3 | Dois golpes com arma; o segundo depende do primeiro. Usada por Aldric no teste. |
 | Life Drain | 5 | Dano mágico a um inimigo a 1–3 células; cura o executor em 50% do dano aplicado. Usada por Elara no teste. |
-| Flame Burst | 6 | Centro a até 3 células; área em losango de raio 1. A configuração testada permite atingir aliados e inimigos. |
+| Flame Burst | 6 | Centro a até 3 células; área em losango de raio 1. A configuração permite atingir aliados e inimigos; disponível no Mage nível 1 no protótipo, sem domínio registrado. |
 | Revive | 6 | Resource para ressuscitar um aliado incapacitado a até 2 células; a descrição atual indica retorno com 50% do HP máximo. |
 
 Essas entradas registram o catálogo do protótipo. A presença em uma
@@ -287,6 +287,48 @@ salvo se a nova classe também a conceder. A partir do nível 5, conserva
 a habilidade em qualquer rota. Os limites de habilidades equipadas
 continuam em aberto. A [integração do catálogo](arquitetura_rpg_tatico.md#104-integração-do-catálogo-de-habilidades)
 descreve a composição do repertório e a validação de uso.
+
+### 6.6. Efeitos de status e identidade das classes
+
+O sistema de habilidades deverá permitir que classes se diferenciem também
+por efeitos persistentes de suporte, controle, dano ou recuperação periódica.
+O funcionamento técnico e o estado de implementação são registrados na
+[arquitetura de status](arquitetura_rpg_tatico.md#108-sistema-de-efeitos-de-status-módulo-16).
+
+**Direções de design adotadas para o módulo 16:**
+
+- Um status pode ser positivo, negativo ou neutro, temporário ou de duração
+  indeterminada (permanece até uma condição de remoção).
+- A reaplicação é configurada por status: ignorar, renovar a duração,
+  acumular intensidade até um limite ou prolongar a duração. O veneno
+  comum não deve intensificar o dano a cada nova aplicação; Silence pode
+  ignorar outra aplicação. Outros efeitos, como Slow ou reforços de força,
+  podem acumular intensidade. A configuração inicial de STACK usa duração
+  compartilhada e renovada; o comportamento será validado no módulo 16.
+- Cada efeito decide se permanece após a incapacitação. A regra padrão é
+  remover a maioria dos status; exceções poderão persistir, sem confundir
+  incapacitação com morte definitiva.
+- Prever consequências na expiração natural e condições de remoção
+  antecipada, em vez de limitar o catálogo a efeitos contínuos.
+- Manter nomes comuns quando adequados (Poison, Silence) e buscar
+  nomenclatura autoral para efeitos distintivos de outros jogos, sem perder
+  suas possibilidades mecânicas.
+
+**Catálogo experimental de status** (definições carregadas e validadas;
+os efeitos em combate e vínculos com classes ainda não foram implementados):
+
+| Status | Natureza | Duração | Reaplicação | Efeito pretendido |
+| --- | --- | --- | --- | --- |
+| Poison | Negativa | 3 turnos | REFRESH; 1 acumulação | Dano periódico, sem intensificar a cada reaplicação. |
+| Silence | Negativa | Indeterminada | IGNORE; 1 acumulação | Impedir habilidades mágicas. |
+| Empower | Positiva | 3 turnos | STACK; até 3 acumulações | Aumentar temporariamente a força. |
+
+A intensidade do dano ou bônus, condições específicas de remoção,
+resistências, chance de aplicação e nomes finais de outros efeitos ainda
+precisam ser definidos. Poison Arrow, purificação, dissipação, Slow e
+efeitos retardados são exemplos de mecânicas candidatas, não habilidades
+definitivas de nenhuma classe. Nenhum novo desbloqueio ou domínio entra na
+árvore por esta revisão.
 
 ## 7. Experiência em combate
 
@@ -317,6 +359,7 @@ continua pendente.
 ### 7.2. Balanceamento em aberto
 
 - Definir recompensas para outros efeitos de suporte, consumíveis, proteção, interceptação, reparos, objetivos e reações.
+- Para status, a proposta em avaliação é 20 XP ao aplicar buff elegível em aliado ou debuff em inimigo, 15 XP em tentativa válida malsucedida e nenhum XP adicional por dano ou cura periódicos. Não integra a tabela vigente até implementação e validação; a recompensa continua vinculada à conjuração, não a cada turno.
 - Avaliar o balanceamento das recompensas vigentes e definir críticos, invocações e falhas de suporte não cobertas pelos testes.
 - Evitar ganhos por inatividade ou ações sem benefício, preservando estratégias defensivas legítimas.
 - Avaliar diferenças de nível, dificuldade e ritmo de progressão por batalha.
@@ -365,6 +408,7 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - [ ] Calibrar o ritmo da campanha, a curva e as recompensas em aberto (§7.2).
 - [ ] Balancear movimento, poder, permissões e crescimento por classe.
 - [ ] Completar o catálogo de habilidades e definir limites de habilidades equipadas.
+- [ ] Definir os efeitos de status definitivos, seus parâmetros, condições de remoção, vínculos com classes e recompensas de XP; manter os exemplos de protótipo separados das atribuições aprovadas (§6.6).
 - [ ] Definir transições entre unidades montadas, aéreas e de infantaria.
 - [ ] Definir regras específicas de classe para invocações, metamorfose, reações e deslocamento forçado.
 - [ ] Definir integridade, destruição, reparação e construção de estruturas e máquinas de guerra.
@@ -385,3 +429,4 @@ O [plano de implementação](arquitetura_rpg_tatico.md#13-plano-de-implementaç�
 - Markdown v2.3 — 08/12/2026: atualização da integração de classes, unidades sem classe, curva quadrática, contrato de `gain_experience()` e proposta mais recente de XP por ação; preservação da árvore e das pendências não resolvidas.
 - Markdown v2.4 — 16/12/2026: consolidação da promoção, domínio de habilidades, catálogo inicial e recompensas vigentes.
 - Markdown v2.5 — 19/12/2026: XP por conjuração e suporte validados; catálogo experimental de habilidades de protótipo sem novas atribuições definitivas.
+- Markdown v2.6 — 22/12/2026: direções de design e catálogo experimental de status, distinção entre efeitos pretendidos e infraestrutura validada, atualização de Flame Burst no protótipo e registro das questões em aberto de XP e atribuições por classe.

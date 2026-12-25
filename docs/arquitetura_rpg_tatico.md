@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 19/12/2026
+> **Última consolidação:** 22/12/2026
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -885,21 +885,87 @@ combinações de cura e ressurreição em área na interface.
 
 ------------------------------------------------------------------------
 
+### 10.8. Sistema de efeitos de status (módulo 16)
+
+As [regras conceituais e o catálogo experimental](sistema_de_classes.md#66-efeitos-de-status-e-identidade-das-classes)
+definem a intenção de cada efeito. A arquitetura utiliza dados compartilhados
+e estado de execução independente, sem alterar permanentemente a ficha da
+unidade. As etapas 16.1–16.5 foram definidas e as implementações 16.2–16.5
+foram validadas no tutorial em 21–22/12/2026.
+
+| Componente | Contrato atual |
+| --- | --- |
+| `StatusEffect` (`Resource`) | ID, nome, descrição, natureza (positiva, negativa, neutra), modo de duração, duração padrão, política de reaplicação, limite de acumulações, `removable` e `persists_on_incapacitation`. Os Resources em `res://data/status_effects/` são definições compartilhadas. |
+| `StatusEffectInstance` (`RefCounted`) | Referência ao Resource, `remaining_turns`, `stack_count` inicial 1, ID da origem e referência fraca (`WeakRef`) à unidade de origem. `is_timed()` e `is_expired()` distinguem duração determinada de indeterminada: contador zero em INDEFINITE não significa expiração. |
+| `StatusDatabase` (Autoload) | Carrega recursivamente os Resources, indexa por ID, rejeita nulos, IDs vazios e duplicados; consulta ausente retorna nulo. Ordem de inicialização: ItemDatabase → StatusDatabase → SkillDatabase → ClassDatabase. |
+| `Unit` | Mantém `_active_statuses: Dictionary[String, StatusEffectInstance]`, uma instância por ID em cada unidade. Expõe `has_status()`, `get_status_instance()`, `get_active_statuses()`, `add_status_instance()`, `remove_status_instance()`, `get_status_count()` e `clear_statuses()`. A inserção recusa instâncias nulas, sem definição, sem ID, duplicadas ou expiradas. Remoção e limpeza são operações de armazenamento, não políticas de gameplay. |
+
+**Validações concluídas:** três definições carregadas (Poison, Silence,
+Empower); duas instâncias compartilham a mesma definição, mas alterar o
+contador de uma não altera a outra; origem identificada; expiração de
+Poison e não expiração de Silence indeterminado; consulta do banco por ID,
+identidade do Resource e retorno nulo em consulta inexistente. A integração
+com Unit recusou Poison duplicado, manteve os contadores de Aldric e Elara
+em 1 e 3, respectivamente, removeu Poison apenas de Aldric e preservou o
+status de Elara após limpar a coleção de Aldric. O log de remoção repetiu
+o rótulo de Poison no lugar da consulta de Silence, divergência textual.
+
+**Próxima etapa (16.6, proposta, ainda não validada):** `StatusSystem`
+centraliza as regras de aplicação e reaplicação, inicialmente como
+`RefCounted` com funções estáticas, sem Autoload. A aplicação proposta
+valida alvo ativo e definição, cria uma instância quando ausente e, quando
+existente, delega à política configurada: IGNORE, REFRESH, STACK ou EXTEND.
+Prevê resultados APPLIED, REFRESHED, STACKED, EXTENDED, NO_CHANGE e INVALID.
+O protótipo proposto preserva provisoriamente a origem da primeira aplicação.
+A regressão deve cobrir o limite de acumulações, renovação de duração no
+limite e o comportamento de duração indeterminada. O armazenamento de Unit
+não deve decidir essas políticas.
+
+**Integrações planejadas (16.7–16.12):**
+
+- Processamento por turnos da equipe afetada; proposta: efeitos periódicos
+  no início, redução da duração no final e proteção contra perda imediata
+  de duração no mesmo turno de aplicação. A temporização exata requer teste.
+- Modificadores temporários de atributos somados aos bônus de progressão
+  e equipamento, sem alterar valores permanentes; comportamento de HP/MP
+  máximos e modificadores percentuais ainda em discussão.
+- Distinguir aplicação, processamento no início/fim do turno, expiração
+  natural e remoção antecipada; esta última não dispara o efeito de expiração.
+  Considerar remoção por dano, purificação, incapacitação e morte.
+- Restrições de ações, persistência configurável por status na incapacitação,
+  suspensão de efeitos em unidades incapacitadas e limpeza na morte, a
+  implementar e validar; não confundir incapacitação com morte definitiva.
+- `SkillSystem` deverá encaminhar aplicação/remoção ao `StatusSystem`
+  por efeitos compostos (ex.: dano seguido de tentativa de aplicar Poison).
+  Chance de aplicar status separada da precisão do ataque é uma proposta;
+  resistências, imunidades, interface, mensagens e XP de suporte por status
+  ainda não foram integrados.
+
+Nesta consolidação, possuir um status na coleção de Unit não significa
+produzir dano periódico, alterar atributos ou impedir ações. A lógica de
+combate depende das etapas seguintes.
+
+------------------------------------------------------------------------
+
 ## 11. Arquitetura de scripts
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados e IDs das habilidades dominadas. |
+| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados, IDs das habilidades dominadas e instâncias dos status ativos. |
 | `unitClass.gd` | Resource de classe com identificação, estágio, movimento, poder, permissões de equipamento e tabela de progressão. |
 | `classDatabase.gd` | Autoload que carrega os Resources de classe de `res://data/classes/` e os indexa por ID. |
 | `classLevelData.gd` | Benefícios de um nível, incluindo IDs de habilidades desbloqueadas e dominadas. |
 | `experienceSystem.gd` | Curva de XP e cálculo de recompensas por resultado de combate. |
 | `skill.gd` | Resource com categoria, custo, alcance, alvos, requisitos e efeitos. A definição pode ser compartilhada por várias classes. |
-| `skillDatabase.gd` | Autoload que carrega definições de `res://data/skills` e as indexa por ID. Inicializa entre `ItemDatabase` e `ClassDatabase`. |
+| `skillDatabase.gd` | Autoload que carrega definições de `res://data/skills` e as indexa por ID. Inicializa após `StatusDatabase` e antes de `ClassDatabase`. |
 | `skillSystem.gd` | Validação de uso e alvos, cálculo e resolução de dano, e encadeamento dos efeitos. |
 | `skillEffect.gd` e `damageEffect.gd` | Resources que configuram destinatário, condição de execução e parâmetros de dano. |
 | `skillEffectResult.gd` | Resultado de um efeito, com estado, dano aplicado, recuperação de HP e indicação de incapacitação. |
 | `skillExecutionContext.gd` | Dados de uma execução e registro ordenado dos resultados dos efeitos. |
+| `statusEffect.gd` | Resource de definição compartilhada de status. |
+| `statusEffectInstance.gd` | Estado independente do efeito na unidade, duração, acumulações e origem. |
+| `statusDatabase.gd` | Autoload de carregamento e consulta das definições. |
+| `statusSystem.gd` (planejado) | Aplicação, políticas de reaplicação e futuro processamento e remoção dos status; ver §10.8. |
 
 ### Estrutura de itens
 
@@ -935,7 +1001,7 @@ futuras:
 -   Peso das armas.
 -   Resistências e fraquezas elementais.
 -   Modificadores de terreno para precisão e evasão.
--   Buffs e debuffs.
+-   Efeitos de buffs e debuffs em combate, resistência e processamento por turnos (infraestrutura já validada; §10.8).
 -   Modificadores avançados de probabilidade e evasão.
 -   Regras avançadas de equipamentos.
 -   Balanceamento definitivo de dano, HP, MP e progressão.
@@ -966,13 +1032,14 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 - Validação de múltiplos níveis acumulados e de HP zero durante o level up.
 - Catálogo de habilidades, desbloqueio, domínio e validação de uso e alvos.
 - Uso de habilidades unitárias e em área em batalha, com validação de alvo, aplicação dos efeitos, consumo de recursos e XP.
-- Regressões de encadeamento de dano e cura, escopos de efeito e XP de suporte no tutorial.
+- Regressões de encadeamento de dano e cura, escopos de efeito e XP de suporte no tutorial. Módulo 15 consolidado; commit e atualização do remoto confirmados pelo autor em 21/12/2026.
+- Módulo 16: definições, instâncias independentes, banco de status e armazenamento por unidade (etapas 16.2–16.5 validadas).
 - Menu inicial e ciclo vitória → jogar novamente ou voltar ao menu → iniciar outra batalha; derrota e rolagem de listas extensas não foram cobertas por essa validação.
 
 ### 13.2. Próximas etapas
 
 1. Confirmar no log o XP da tentativa de Double Strike que erra o primeiro golpe, se a linha apenas não entrou no recorte. Não há bug de XP confirmado nesse cenário.
-2. Definir o módulo 16 (efeitos de status): duração, acumulação, reaplicação, resistência e processamento por turno. A separação entre definição e instância é proposta, não implementação concluída.
+2. Prosseguir com o módulo 16 a partir da etapa 16.6: StatusSystem e políticas de reaplicação; depois duração, processamento por turnos, modificadores, restrições, aplicação/remoção por habilidades e interface (§10.8).
 3. Concluir os testes pendentes de ataques adicionais por SPD, reações e custos de MP.
 4. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
 5. Integrar inventário à campanha e implementar consumíveis, Suprimentos e interfaces correspondentes.
@@ -1054,6 +1121,8 @@ O protótipo já possui:
 
 O protótipo inclui classes iniciais, equipamento por categoria, níveis,
 experiência e progressão determinística de atributos. Habilidades unitárias e em área já foram exercitadas em batalha. A build
-continua identificada como `v0.1-alpha-dev`, não como alfa publicada.
+continua identificada como `v0.1-alpha-dev`, não como alfa publicada. O
+módulo 15 está consolidado e o módulo 16 possui infraestrutura de status
+validada até o gerenciamento por Unit, mas ainda sem efeitos em combate.
 A promoção segue planejada. A seção 13 distingue as validações concluídas
 das próximas etapas.

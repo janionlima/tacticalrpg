@@ -21,6 +21,11 @@ enum RangeType {
 	WEAPON
 }
 
+enum ActivationType {
+	TECHNIQUE,
+	MAGIC
+}
+
 @export_category("Identification")
 
 @export var id: String = ""
@@ -30,6 +35,8 @@ enum RangeType {
 @export_multiline var description: String = ""
 
 @export var category: SkillCategory = SkillCategory.ACTIVE
+
+@export var activation_type: ActivationType = ActivationType.TECHNIQUE
 
 @export_category("Cost")
 

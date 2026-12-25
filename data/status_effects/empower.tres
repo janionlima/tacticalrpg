@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://djf7nigv0krcd"]
+
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="1_ak6ji"]
+
+[resource]
+script = ExtResource("1_ak6ji")
+id = "empower"
+status_name = "Empower"
+description = "Aumenta temporariamente a força da unidade."
+nature = 0
+attribute_modifiers = Dictionary[String, int]({
+"STR": 2
+})
+stacking_policy = 2
+max_stacks = 3
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"

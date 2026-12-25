@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://n82xjh7pwf1u"]
+
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_s24wp"]
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="2_yki0r"]
+
+[resource]
+script = ExtResource("2_yki0r")
+id = "root"
+status_name = "Root"
+description = "Cria raízes que impedem o movimento do alvo"
+nature = 1
+default_duration = 2
+action_restrictions = 1
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"

@@ -28,6 +28,7 @@ script = ExtResource("2_xjyhq")
 id = "life_drain"
 skill_name = "Life Drain"
 description = "Causa dano mágico a um adversário e recupera HP equivalente a 50% do dano efetivamente aplicado."
+activation_type = 1
 mp_cost = 5
 max_range = 3
 effects = Array[ExtResource("1_yop80")]([SubResource("Resource_phnur"), SubResource("Resource_obcj1")])

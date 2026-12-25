@@ -18,6 +18,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 ItemDatabase="*uid://d7u6f3elnqta"
+StatusDatabase="*uid://b3x65rqqaibrl"
 SkillDatabase="*uid://dfxnbmusnso5w"
 ClassDatabase="*uid://3qev5v4xn5pe"
 

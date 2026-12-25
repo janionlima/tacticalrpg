@@ -28,6 +28,7 @@ script = ExtResource("2_1eicy")
 id = "flame_burst"
 skill_name = "Flame Burst"
 description = "Provoca uma explosão de energia ígnea em uma região do campo de batalha, causando dano mágico às unidades atingidas."
+activation_type = 1
 mp_cost = 6
 target_type = 5
 max_range = 3

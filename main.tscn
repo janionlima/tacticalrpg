@@ -14,74 +14,137 @@ main_menu_scene_path = "uid://cfuuuntrtq1mk"
 
 [node name="UnitInfoPanel" type="PanelContainer" parent="CanvasLayer" unique_id=607352196]
 custom_minimum_size = Vector2(100, 16)
-anchors_preset = -1
-anchor_left = 0.964
-anchor_top = 0.02
-anchor_right = 0.982
-anchor_bottom = 0.055
-offset_left = -148.72003
-offset_bottom = 81.100006
+anchors_preset = 11
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -218.0
+offset_top = 8.0
+offset_right = -8.0
+offset_bottom = -8.0
 grow_horizontal = 0
-offset_transform_enabled = true
-offset_transform_position_ratio = Vector2(0.01, 0)
+grow_vertical = 2
 
-[node name="InfoVBox" type="VBoxContainer" parent="CanvasLayer/UnitInfoPanel" unique_id=579686188]
+[node name="InfoMargin" type="MarginContainer" parent="CanvasLayer/UnitInfoPanel" unique_id=1705996169]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="InfoVBox" type="VBoxContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin" unique_id=579686188]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="TurnLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1053171063]
+[node name="TurnLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=1053171063]
 layout_mode = 2
 text = "TURNO DOS ALIADOS"
 
-[node name="NameLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=416542483]
+[node name="NameLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=416542483]
 layout_mode = 2
 text = "Nenhuma Unidade"
 
-[node name="GlobalLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1172572310]
-layout_mode = 2
-
-[node name="ClassLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1393822055]
-layout_mode = 2
-
-[node name="ClassLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1375303041]
-layout_mode = 2
-
-[node name="ExperienceLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1751814773]
-layout_mode = 2
-
-[node name="TeamLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=656940082]
+[node name="TeamLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=656940082]
 layout_mode = 2
 text = "Equipe : -"
 
-[node name="HPLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1549897208]
+[node name="HPLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=1549897208]
 layout_mode = 2
 text = "HP: -"
 
-[node name="MPLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1945544772]
+[node name="MPLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=1945544772]
 layout_mode = 2
 
-[node name="WeaponLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1305829253]
+[node name="InfoTabs" type="TabContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=1977935833]
+layout_mode = 2
+size_flags_vertical = 3
+current_tab = 0
+
+[node name="Resumo" type="ScrollContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs" unique_id=1420287274]
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 0
+
+[node name="SummaryMargin" type="MarginContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo" unique_id=725160898]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 6
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="SummaryVBox" type="VBoxContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin" unique_id=1517976338]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="ClassLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=1393822055]
 layout_mode = 2
 
-[node name="AttackRangeLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=33809581]
+[node name="WeaponLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=1305829253]
 layout_mode = 2
 
-[node name="MovementRangeLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1320001786]
+[node name="AttackRangeLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=33809581]
 layout_mode = 2
 
-[node name="ClassPowerLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=443542255]
+[node name="MovementRangeLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=1320001786]
 layout_mode = 2
 
-[node name="AttributesLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=723836427]
+[node name="HSeparator" type="HSeparator" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=1529138374]
 layout_mode = 2
 
-[node name="BattleLogButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=2061216009]
+[node name="StatusText" type="RichTextLabel" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Resumo/SummaryMargin/SummaryVBox" unique_id=937497836]
+custom_minimum_size = Vector2(0, 75)
+layout_mode = 2
+theme_override_font_sizes/normal_font_size = 14
+theme_override_font_sizes/bold_font_size = 14
+theme_override_font_sizes/bold_italics_font_size = 14
+theme_override_font_sizes/italics_font_size = 14
+theme_override_font_sizes/mono_font_size = 14
+bbcode_enabled = true
+text = "Status: Nenhum"
+
+[node name="Detalhes" type="ScrollContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs" unique_id=250242805]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 1
+
+[node name="DetailsMargin" type="MarginContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes" unique_id=1542267758]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 6
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="DetailsVBox" type="VBoxContainer" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin" unique_id=187352211]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="GlobalLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox" unique_id=1172572310]
+layout_mode = 2
+
+[node name="ClassLevelLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox" unique_id=1375303041]
+layout_mode = 2
+
+[node name="ExperienceLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox" unique_id=1751814773]
+layout_mode = 2
+
+[node name="ClassPowerLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox" unique_id=443542255]
+layout_mode = 2
+
+[node name="AttributesLabel" type="Label" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/InfoTabs/Detalhes/DetailsMargin/DetailsVBox" unique_id=723836427]
+layout_mode = 2
+
+[node name="BattleLogButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=2061216009]
 layout_mode = 2
 tooltip_text = "Consultar o histórico de acontecimentos da batalha."
 toggle_mode = true
 text = "Registro de Combate"
 
-[node name="NewTurnButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoVBox" unique_id=1603495957]
+[node name="NewTurnButton" type="Button" parent="CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox" unique_id=1603495957]
 layout_mode = 2
 tooltip_text = "Encerrar Turno Atual da Equipe"
 text = "Encerrar Turno"
@@ -225,6 +288,7 @@ theme_override_font_sizes/font_size = 32
 horizontal_alignment = 1
 
 [node name="ResultDescriptionLabel" type="Label" parent="CanvasLayer/BattleResultPanel/ResultVBox" unique_id=10416392]
+custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 horizontal_alignment = 1
 autowrap_mode = 3

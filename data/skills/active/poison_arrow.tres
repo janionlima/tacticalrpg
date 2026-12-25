@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://cii2m4l6b5r6w"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_pg76u"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="2_3h5qy"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_kj2wi"]
+[ext_resource type="Script" uid="uid://dpohgjwhvonox" path="res://applyStatusEffect.gd" id="3_2mgn1"]
+[ext_resource type="Resource" uid="uid://48aavl76vt74" path="res://data/status_effects/poison.tres" id="4_lt3v3"]
+
+[sub_resource type="Resource" id="Resource_tly38"]
+script = ExtResource("2_3h5qy")
+metadata/_custom_type_script = "uid://boh78xlsaihc2"
+
+[sub_resource type="Resource" id="Resource_2gmr6"]
+script = ExtResource("3_2mgn1")
+status = ExtResource("4_lt3v3")
+execution_condition = 1
+metadata/_custom_type_script = "uid://dpohgjwhvonox"
+
+[resource]
+script = ExtResource("2_kj2wi")
+id = "poison_arrow"
+skill_name = "Poison Arrow"
+description = "Dispara uma flecha envenenada contra um inimigo."
+mp_cost = 2
+range_type = 1
+requires_weapon = true
+required_weapon_categories = Array[int]([3])
+effects = Array[ExtResource("1_pg76u")]([SubResource("Resource_tly38"), SubResource("Resource_2gmr6")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

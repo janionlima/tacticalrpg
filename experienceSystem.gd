@@ -66,7 +66,8 @@ static func calculate_skill_experience(
 			if not is_rewardable_skill_effect(
 				context.caster,
 				execution.effect,
-				effect_result.target
+				effect_result.target,
+				effect_result
 			):
 				continue
 			
@@ -96,7 +97,8 @@ static func calculate_skill_experience(
 static func is_rewardable_skill_effect(
 	caster: Unit,
 	effect: SkillEffect,
-	target: Unit
+	target: Unit,
+	effect_result: SkillEffectResult = null
 ) -> bool:
 	if caster == null or effect == null or target == null:
 		return false
@@ -110,5 +112,105 @@ static func is_rewardable_skill_effect(
 	
 	if effect is HealEffect or effect is ReviveEffect:
 		return caster.is_ally_of(target)
+	
+	if effect is ApplyStatusEffect:
+		if effect.status == null:
+			return false
+		
+		if effect_result != null:
+			if effect_result.result_type == SkillEffectResult.ResultType.FAILED:
+				return false
+		
+		return is_rewardable_status_nature(caster, target, effect.status.nature)
+		
+	if effect is RemoveStatusEffect:
+		if effect_result == null:
+			return false
+		
+		return is_rewardable_status_removal(caster, target, effect, effect_result)
+	
+	return false
+
+static func is_rewardable_status_nature(
+	caster: Unit,
+	target: Unit,
+	nature: StatusEffect.StatusNature,
+	removing: bool = false
+) -> bool:
+	
+	if caster == null or target == null:
+		return false
+		
+	if caster.team == 2 or target.team == 2:
+		return false
+		
+	var allied: bool = caster.is_ally_of(target)
+	
+	match nature:
+		StatusEffect.StatusNature.POSITIVE:
+			return not allied if removing else allied
+			
+		StatusEffect.StatusNature.NEGATIVE:
+			return allied if removing else not allied
+	
+	return false
+
+static func is_rewardable_status_removal(
+	caster: Unit,
+	target: Unit,
+	effect: RemoveStatusEffect,
+	result: SkillEffectResult
+) -> bool:
+	
+	if result.result_type == (
+		SkillEffectResult.ResultType.FAILED
+	):
+		return false
+	
+	# Avalia os status efetivamente removidos
+	if not result.removed_statuses.is_empty():
+		for status in result.removed_statuses:
+			if is_rewardable_status_nature(
+				caster,
+				target,
+				status.nature,
+				true
+			):
+				return true
+		return false
+	# Avalia uma tentativa sem sucesso
+	match effect.removal_mode:
+		RemoveStatusEffect.RemovalMode.SPECIFIC_STATUS:
+			if effect.status == null:
+				return false
+			
+			return is_rewardable_status_nature(
+				caster,
+				target,
+				effect.status.nature,
+				true
+			)
+		RemoveStatusEffect.RemovalMode.BY_NATURE:
+			return is_rewardable_status_nature(
+				caster,
+				target,
+				effect.status_nature,
+				true
+			)
+		RemoveStatusEffect.RemovalMode.ALL:
+			return (
+				is_rewardable_status_nature(
+					caster,
+					target,
+					StatusEffect.StatusNature.NEGATIVE,
+					true
+				)
+				or is_rewardable_status_nature(
+					caster,
+					target,
+					StatusEffect.StatusNature.POSITIVE,
+					true
+				)
+			)
 	
 	return false

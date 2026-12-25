@@ -19,6 +19,7 @@ script = ExtResource("1_gv61n")
 id = "fireball"
 skill_name = "Fireball"
 description = "Conjura uma esfera de fogo que causa dano mágico ao adversário."
+activation_type = 1
 mp_cost = 4
 max_range = 3
 effects = Array[ExtResource("1_05m1d")]([SubResource("Resource_ig7tw")])

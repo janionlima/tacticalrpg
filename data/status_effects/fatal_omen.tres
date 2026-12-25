@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://doncqqj4lkqxe"]
+
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_uh7ig"]
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="2_puqog"]
+
+[sub_resource type="Resource" id="Resource_rwoou"]
+script = ExtResource("1_uh7ig")
+action_type = 2
+metadata/_custom_type_script = "uid://c4qryd0m1p4t2"
+
+[resource]
+script = ExtResource("2_puqog")
+id = "fatal_omen"
+status_name = "Fatal Omen"
+description = "Incapacita a unidade atingida quando o efeito expirar"
+nature = 1
+stacking_policy = 0
+expiration_actions = Array[ExtResource("1_uh7ig")]([SubResource("Resource_rwoou")])
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"

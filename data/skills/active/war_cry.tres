@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="Skill" format=3 uid="uid://bevwhxi0lleg8"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_y40k7"]
+[ext_resource type="Script" uid="uid://dpohgjwhvonox" path="res://applyStatusEffect.gd" id="2_3w6od"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_i0lk0"]
+[ext_resource type="Resource" uid="uid://djf7nigv0krcd" path="res://data/status_effects/empower.tres" id="3_afplc"]
+
+[sub_resource type="Resource" id="Resource_3w6od"]
+script = ExtResource("2_3w6od")
+status = ExtResource("3_afplc")
+effect_target = 1
+execution_scope = 2
+metadata/_custom_type_script = "uid://dpohgjwhvonox"
+
+[resource]
+script = ExtResource("2_i0lk0")
+id = "war_cry"
+skill_name = "War Cry"
+description = "Um grito de batalha que aumenta temporariamente a força do usuário."
+mp_cost = 2
+target_type = 0
+min_range = 0
+max_range = 0
+effects = Array[ExtResource("1_y40k7")]([SubResource("Resource_3w6od")])
+metadata/_custom_type_script = "uid://8edi2y7gttqi"

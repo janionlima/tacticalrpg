@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://drrfbn4owvqt7"]
+
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_irccs"]
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="2_prxtg"]
+
+[resource]
+script = ExtResource("2_prxtg")
+id = "stun"
+status_name = "Stun"
+description = "Atordoa o alvo, impedindo a realização de ações durante o próximo turno dele."
+nature = 1
+default_duration = 1
+action_restrictions = 15
+metadata/_custom_type_script = "uid://c3gvfyodta0c1"
