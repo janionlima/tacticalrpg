@@ -259,7 +259,6 @@ func _ready() -> void:
 		StatusDatabase.get_status("poison")
 	)
 	
-	test_revival_cell_occupation()
 	
 	start_turn(Team.ALLIES)
 
