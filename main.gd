@@ -24,7 +24,8 @@ enum ActionMode{
 	NONE,
 	MOVE,
 	ATTACK,
-	SKILL
+	SKILL,
+	ITEM
 }
 
 enum AttackResult {
@@ -37,6 +38,7 @@ enum AttackResult {
 var current_turn_team:Team = Team.ALLIES
 var current_action_mode:ActionMode = ActionMode.NONE
 var selected_skill_id: String = ""
+var selected_item_id: String = ""
 
 var hovered_cell = Vector2i(-1,-1)
 var selected_cell = Vector2i(-1,-1)
@@ -115,6 +117,7 @@ var selected_unit_index = -1
 var battle_ended:bool = false
 
 var party_inventory: Inventory = Inventory.new()
+var battle_supplies: Inventory = Inventory.new(8, true)
 
 #UI do UnitInfoPanel
 @onready var unit_info_panel: PanelContainer = $CanvasLayer/UnitInfoPanel
@@ -152,6 +155,9 @@ var party_inventory: Inventory = Inventory.new()
 #UI do SkillPanel
 @onready var skill_panel: skillPanel = $CanvasLayer/SkillPanel
 
+# UI do ItemPanel
+@onready var item_panel: ItemPanel = $CanvasLayer/ItemPanel
+
 #UI do BattleLogPanel
 @onready var battle_log_panel: BattleLogPanel = $CanvasLayer/BattleLogPanel
 @onready var batlle_notification_panel: BattleNotificationPanel = $CanvasLayer/BattleNotificationPanel
@@ -172,6 +178,10 @@ func _draw() -> void:
 			draw_movement_range()
 		
 	draw_selected_tile()
+	
+	if current_action_mode == ActionMode.ITEM:
+		draw_item_range()
+	
 	draw_hovered_tile()
 	
 	for i in range(units.size()):
@@ -199,6 +209,10 @@ func _ready() -> void:
 	skills_button.pressed.connect(_on_skill_button_pressed)
 	skill_panel.skill_selected.connect(_on_skill_selected)
 	skill_panel.selection_cancelled.connect(_on_skill_selection_cancelled)
+	items_button.pressed.connect(_on_items_button_pressed)
+	item_panel.item_selected.connect(_on_item_selected)
+	item_panel.selection_cancelled.connect(_on_item_selection_cancelled)
+	item_panel.resized.connect(update_item_panel_position)
 	
 	battle_result_panel.retry_requested.connect(_on_battle_retry_requested)
 	battle_result_panel.main_menu_requested.connect(_on_main_menu_requested)
@@ -210,6 +224,11 @@ func _ready() -> void:
 	party_inventory.add_item("apprentice_staff")
 	party_inventory.add_item("strength_ring")
 	party_inventory.add_item("steel_shield")
+	
+	battle_supplies.add_item("potion", 3)
+	battle_supplies.add_item("ether", 2)
+	battle_supplies.add_item("antidote", 2)
+	battle_supplies.add_item("revival_crystal", 1)
 		
 	units[0].set_initial_class("fighter")
 	units[2].set_initial_class("mage")
@@ -228,9 +247,35 @@ func _ready() -> void:
 	units[2].learned_skills.append("sleep")
 	units[3].learned_skills.append("poison_arrow")
 	
+	# Temporário: validação da seleção de consumíveis.
+	# Elara ferida e com MP reduzido.
+	units[2].take_damage(5)
+	units[2].spend_mp(5)
+	# Ziro incapacitado.
+	units[3].take_damage(units[3].hp)
+	# Aldric envenenado.
+	StatusSystem.apply_status(
+		units[0],
+		StatusDatabase.get_status("poison")
+	)
 	
+	test_revival_cell_occupation()
 	
 	start_turn(Team.ALLIES)
+
+func _input(event: InputEvent) -> void:
+	if battle_ended:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT \
+			and event.pressed:
+			if (
+				skill_panel.visible
+				or item_panel.visible
+				or current_action_mode != ActionMode.NONE
+			):
+				clear_action_selection()
+				get_viewport().set_input_as_handled()
 
 func _on_attack_button_pressed() -> void:
 	if not can_selected_unit_attack():
@@ -330,6 +375,48 @@ func _on_main_menu_requested() -> void:
 	
 	if error != OK:
 		push_error("Não foi possível retornar ao menu principal.")
+
+func _on_items_button_pressed() -> void:
+
+	if not can_selected_unit_use_items():
+		return
+
+	if item_panel.visible:
+		clear_action_selection()
+		return
+
+	clear_action_selection()
+
+	var unit = units[selected_unit_index]
+
+	item_panel.show_items(unit, battle_supplies)
+
+	update_item_panel_position.call_deferred()
+
+	queue_redraw()
+
+
+func _on_item_selected(item_id: String) -> void:
+	if not can_selected_unit_act():
+		clear_action_selection()
+		return
+	var unit = units[selected_unit_index]
+	
+	if not ItemSystem.can_use_item(
+		unit, item_id, battle_supplies
+	):
+		return
+		
+	selected_item_id = item_id
+	current_action_mode = ActionMode.ITEM
+	item_panel.hide()
+	print(unit.unit_name, " selecionou o item ", item_id)
+	
+	update_action_panel()
+	queue_redraw()
+
+func _on_item_selection_cancelled() -> void:
+	clear_action_selection()
 
 func grid_to_screen(cell: Vector2i) -> Vector2:
 	var screen_x = (cell.x - cell.y) * TILE_WIDTH / 2.0
@@ -544,37 +631,45 @@ func update_action_panel_position() -> void:
 		available_rect
 	)
 
-func update_skill_panel_position()-> void:
-	if not skill_panel.visible:
+func update_skill_panel_position() -> void:
+	update_submenu_position(skill_panel)
+
+
+func update_item_panel_position() -> void:
+	update_submenu_position(item_panel)
+
+
+func update_submenu_position(panel: Control) -> void:
+	if not panel.visible:
 		return
 	
 	var available_rect = get_available_menu_rect()
 	var action_rect = action_panel.get_global_rect()
-	var skill_size = skill_panel.size
+	var panel_size = panel.size
 	
 	var candidates: Array[Vector2] = [
-		#Direita
+		# Direita
 		Vector2(
 			action_rect.end.x + UI_PANEL_GAP,
 			action_rect.position.y
 		),
-		#Esquerda
+		# Esquerda
 		Vector2(
 			action_rect.position.x
-			- skill_size.x 
+			- panel_size.x
 			- UI_PANEL_GAP,
 			action_rect.position.y
 		),
-		#Abaixo
+		# Abaixo
 		Vector2(
 			action_rect.position.x,
 			action_rect.end.y + UI_PANEL_GAP
 		),
-		#Acima
+		# Acima
 		Vector2(
 			action_rect.position.x,
 			action_rect.position.y
-			- skill_size.y
+			- panel_size.y
 			- UI_PANEL_GAP
 		)
 	]
@@ -582,39 +677,41 @@ func update_skill_panel_position()-> void:
 	for candidate in candidates:
 		var position = clamp_panel_position(
 			candidate,
-			skill_size,
+			panel_size,
 			available_rect
 		)
+		
 		var candidate_rect = Rect2(
 			position,
-			skill_size
+			panel_size
 		)
+		
 		if not available_rect.encloses(candidate_rect):
 			continue
-		
+			
 		if candidate_rect.intersects(action_rect):
 			continue
-		
-		skill_panel.global_position = position
+			
+		panel.global_position = position
 		action_panel.show()
 		return
-	
-	#Alternativa para telas com pouco espaço
+		
+	# Alternativa para telas com pouco espaço.
 	action_panel.hide()
-	skill_panel.global_position = clamp_panel_position(
+	
+	panel.global_position = clamp_panel_position(
 		action_rect.position,
-		skill_size,
+		panel_size,
 		available_rect
 	)
+
 
 func get_status_color(status: StatusEffect) -> Color:
 	match status.nature:
 		StatusEffect.StatusNature.POSITIVE:
 			return Color.LIGHT_GREEN
-
 		StatusEffect.StatusNature.NEGATIVE:
 			return Color.TOMATO
-
 		_:
 			return Color.LIGHT_GRAY
 
@@ -828,7 +925,8 @@ func get_valid_skill_target_indices(
 		var validation = SkillSystem.validate_unit_target(
 			caster,
 			target,
-			skill
+			skill,
+			units
 		)
 		
 		if validation == SkillSystem.SkillUseResult.SUCCESS:
@@ -872,6 +970,106 @@ func get_skill_use_error_message(
 			return "Esta habilidade está impedida por um efeito de status!"
 		_:
 			return "Não foi possível utilizar a habilidade!"
+
+func get_item_range_cells(
+	unit: Unit,
+	item: Consumable
+) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	
+	for x in range(MAP_WIDTH):
+		for y in range(MAP_HEIGHT):
+			var cell = Vector2i(x, y)
+			var distance = grid_distance(unit.cell, cell)
+			if (
+				distance >= item.min_range
+				and distance <= item.max_range
+			):
+				cells.append(cell)
+				
+	return cells
+
+func get_valid_item_target_indices(
+	user: Unit,
+	item_id: String
+) -> Array[int]:
+	var valid_targets: Array[int] = []
+	for index in range(units.size()):
+		var target = units[index]
+		var validation = ItemSystem.validate_item_execution(
+			user,
+			item_id,
+			target,
+			battle_supplies,
+			units
+		)
+		
+		if validation == ItemSystem.ItemUseResult.SUCCESS:
+			valid_targets.append(index)
+			
+	return valid_targets
+
+func draw_item_range() -> void:
+	if not can_selected_unit_act():
+		return
+		
+	var unit = units[selected_unit_index]
+	
+	var item = ItemDatabase.get_item(
+		selected_item_id
+	) as Consumable
+	
+	if item == null:
+		return
+		
+	var range_cells = get_item_range_cells(unit, item)
+	for cell in range_cells:
+		draw_tile(
+			grid_to_screen(cell),
+			Color(0.10, 0.80, 0.75, 0.35),
+			Color(0.10, 0.80, 0.75, 0.85),
+			1.0
+		)
+		
+	var valid_targets = get_valid_item_target_indices(
+		unit, selected_item_id
+	)
+	for target_index in valid_targets:
+		draw_tile(
+			grid_to_screen(units[target_index].cell),
+			Color(0.45, 1.0, 0.50, 0.60),
+			Color(0.80, 1.0, 0.85, 1.0),
+			2.0
+		)
+
+func get_item_use_error_message(
+	result: ItemSystem.ItemUseResult
+) -> String:
+	match result:
+		ItemSystem.ItemUseResult.OUT_OF_STOCK:
+			return "Este item não está mais disponível!"
+		ItemSystem.ItemUseResult.OUT_OF_RANGE:
+			return "Alvo fora do alcance do item!"
+		ItemSystem.ItemUseResult.INVALID_TARGET:
+			return "Selecione um destinatário válido!"
+		ItemSystem.ItemUseResult.INVALID_TARGET_TYPE:
+			return "Destinatário incompatível com o item!"
+		ItemSystem.ItemUseResult.TARGET_INACTIVE:
+			return "Esta unidade não pode receber o item!"
+		ItemSystem.ItemUseResult.TARGET_NOT_INCAPACITATED:
+			return "O destinatário precisa estar incapacitado!"
+		ItemSystem.ItemUseResult.NO_EFFECT:
+			return "O item não produzirá efeito neste destinatário!"
+		ItemSystem.ItemUseResult.ALREADY_ACTED:
+			return "Esta unidade já executou uma ação!"
+		ItemSystem.ItemUseResult.STATUS_RESTRICTED:
+			return "A unidade está impedida de utilizar itens!"
+		ItemSystem.ItemUseResult.TARGET_CELL_OCCUPIED:
+			return "A célula precisa estar livre para a ressurreição!"
+		ItemSystem.ItemUseResult.UNIT_INACTIVE:
+			return "Esta unidade não pode executar ações!"
+		_:
+			return "Não foi possível utilizar o item!"
 
 func format_attack_range(unit: Unit) -> String:
 	var min_range = unit.get_min_attack_range()
@@ -984,20 +1182,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 			
-		if skill_panel.visible or current_action_mode != ActionMode.NONE:
+		if (
+			skill_panel.visible
+			or item_panel.visible
+			or current_action_mode != ActionMode.NONE
+		):
 			clear_action_selection()
 			get_viewport().set_input_as_handled()
 			return
 	
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			if skill_panel.visible or current_action_mode != ActionMode.NONE:
-				clear_action_selection()
-				get_viewport().set_input_as_handled()
-				return
-				
-	
-	if skill_panel.visible:
+	if skill_panel.visible or item_panel.visible:
 		return
 	
 	var previous_selected_index = selected_unit_index
@@ -1014,6 +1208,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				
 				if current_action_mode == ActionMode.SKILL:
 					handle_skill_target_selection(cell)
+					return
+				
+				if current_action_mode == ActionMode.ITEM:
+					handle_item_target_selection(cell)
 					return
 				
 				selected_cell = cell
@@ -1076,6 +1274,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				
 				if previous_selected_index != selected_unit_index:
 					skill_panel.hide()
+					item_panel.hide()
 				
 				update_unit_info()
 				update_action_panel()
@@ -1161,6 +1360,87 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 	check_victory()
 	queue_redraw()
 
+func handle_item_target_selection(cell: Vector2i) -> void:
+	if not can_selected_unit_act():
+		clear_action_selection()
+		return
+		
+	var user = units[selected_unit_index]
+	
+	var validation = ItemSystem.validate_item_use(
+		user,
+		selected_item_id,
+		battle_supplies
+	)
+	
+	if validation != ItemSystem.ItemUseResult.SUCCESS:
+		log_battle(
+			get_item_use_error_message(validation),
+			Color.YELLOW,
+			true
+		)
+		
+		clear_action_selection()
+		return
+		
+	var failure: ItemSystem.ItemUseResult = (
+		ItemSystem.ItemUseResult.INVALID_TARGET
+	)
+	
+	for target in units:
+		if target.cell != cell:
+			continue
+			
+		validation = ItemSystem.validate_item_execution(
+			user,
+			selected_item_id,
+			target,
+			battle_supplies,
+			units
+		)
+		
+		if validation == ItemSystem.ItemUseResult.SUCCESS:
+			var result = ItemSystem.execute_item(
+				user,
+				selected_item_id,
+				target,
+				battle_supplies,
+				units
+			)
+			
+			if not result.was_executed():
+				
+				log_battle(
+					get_item_use_error_message(
+						result.validation_result
+					),
+					Color.YELLOW,
+					true
+				)
+				return
+				
+			print_item_execution_result(result)
+			award_item_experience(user, result)
+			clear_action_selection()
+			update_unit_info()
+			update_action_panel()
+			check_game_over()
+			check_victory()
+			queue_redraw()
+			return
+			
+		if (
+			failure == ItemSystem.ItemUseResult.INVALID_TARGET
+			or validation == ItemSystem.ItemUseResult.NO_EFFECT
+		):
+			failure = validation
+			
+	log_battle(
+		get_item_use_error_message(failure),
+		Color.YELLOW,
+		true
+	)
+
 func print_skill_execution_result(
 	result: SkillExecutionResult
 ) -> void:
@@ -1184,6 +1464,46 @@ func print_skill_execution_result(
 		]	
 	
 	log_battle(message, Color.LIGHT_BLUE, true)
+	
+	print_effect_execution_results(context)
+	
+	print("MP consumido: ", result.mp_spent)
+	print(
+		"MP restante: ",
+		context.caster.mp,
+		"/",
+		context.caster.max_mp
+		)
+
+func print_item_execution_result(
+	result: ItemExecutionResult
+) -> void:
+	if not result.was_executed():
+		return
+	
+	var context = result.context
+	
+	var message = "%s utilizou %s sobre %s!" % [
+		context.caster.unit_name,
+		context.item.item_name,
+		context.selected_target.unit_name
+	]
+	
+	log_battle(message, Color.LIGHT_BLUE, true)
+	
+	print_effect_execution_results(context)
+	
+	message = "%s restantes nos suprimentos: %d" % [
+		context.item.item_name,
+		battle_supplies.get_quantity(context.item.id)
+	]
+	
+	log_battle(message, Color.LIGHT_GRAY)
+
+func print_effect_execution_results(
+	context: EffectExecutionContext
+) -> void:
+	var message: String = ""
 	
 	var has_attempted_effect: bool = false
 	
@@ -1229,7 +1549,14 @@ func print_skill_execution_result(
 					effect_result.hp_restored
 				]
 				log_battle(message, Color.LIGHT_GREEN, true)
-		
+			
+			if effect_result.mp_restored > 0:
+				message = "%s recuperou %d MP!" % [
+					target_name,
+					effect_result.mp_restored
+				]
+				log_battle(message, Color.LIGHT_BLUE, true)
+			
 			if effect_result.incapacitated_target:
 				message =  "%s foi incapacitado!" % target_name
 				log_battle(message, Color.TOMATO, true)
@@ -1279,14 +1606,6 @@ func print_skill_execution_result(
 		log_battle(
 		"Nenhum destinatário recebeu efeitos.",
 		Color.LIGHT_GRAY, true
-		)
-	
-	print("MP consumido: ", result.mp_spent)
-	print(
-		"MP restante: ",
-		context.caster.mp,
-		"/",
-		context.caster.max_mp
 		)
 
 func print_status_action_result(
@@ -1408,10 +1727,11 @@ func update_action_panel() -> void:
 	attack_button.disabled = not can_selected_unit_attack()
 	skills_button.disabled = not can_act
 	wait_button.disabled = not can_act
-	items_button.disabled = true
+	items_button.disabled = not can_selected_unit_use_items()
 	
 	if not can_act or selecting_target:
 		skill_panel.hide()
+		item_panel.hide()
 		return
 	
 	var unit = units[selected_unit_index]
@@ -1426,11 +1746,20 @@ func update_action_panel() -> void:
 	)
 	
 	update_action_panel_position()
+	
+	if skill_panel.visible:
+		update_skill_panel_position()
+	elif item_panel.visible:
+		update_item_panel_position()
 
 func clear_action_selection() -> void:
 	current_action_mode = ActionMode.NONE
 	selected_skill_id = ""
+	selected_item_id = ""
+	
 	skill_panel.hide()
+	item_panel.hide()
+	
 	update_action_panel()
 	queue_redraw()
 
@@ -1713,6 +2042,17 @@ func can_selected_unit_act() -> bool:
 		and not unit.has_acted
 		)
 
+func can_selected_unit_use_items() -> bool:
+	if not can_selected_unit_act():
+		return false
+	var unit = units[selected_unit_index]
+	for item_id in battle_supplies.get_item_ids():
+		if ItemSystem.can_use_item(
+			unit, item_id, battle_supplies
+		):
+			return true
+	return false
+
 func can_select_unit_move() -> bool:
 	if not can_selected_unit_act():
 		return false
@@ -1803,7 +2143,8 @@ func is_target_selection_mode() -> bool:
 	return current_action_mode in [
 		ActionMode.ATTACK,
 		ActionMode.SKILL,
-		ActionMode.MOVE
+		ActionMode.MOVE,
+		ActionMode.ITEM
 	]
 
 func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
@@ -1915,6 +2256,18 @@ func award_skill_experience(
 	var reward = ExperienceSystem.calculate_skill_experience(result)
 	award_experience(unit, reward)
 
+func award_item_experience(
+	unit: Unit,
+	result: ItemExecutionResult
+) -> void:
+	
+	var reward = ExperienceSystem.calculate_item_experience(
+		result
+	)
+	
+	award_experience(unit, reward)
+
+
 func award_experience(unit: Unit, reward: int) -> void:
 	if not unit.has_class():
 		return
@@ -2006,29 +2359,3 @@ func check_victory()-> void:
 		update_unit_info()
 		update_action_panel()
 		queue_redraw()
-
-func test_status_skill_xp(
-	caster: Unit,
-	target: Unit,
-	effect: SkillEffect
-) -> int:
-
-	var test_skill = Skill.new()
-	test_skill.effects.append(effect)
-
-	var context = SkillExecutionContext.new(
-		caster,
-		test_skill,
-		target
-	)
-
-	SkillSystem.resolve_skill_effects(context)
-
-	var result = SkillExecutionResult.new(
-		SkillSystem.SkillUseResult.SUCCESS
-	)
-
-	result.context = context
-	result.action_consumed = true
-
-	return ExperienceSystem.calculate_skill_experience(result)

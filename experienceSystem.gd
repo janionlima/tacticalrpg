@@ -94,7 +94,35 @@ static func calculate_skill_experience(
 	
 	return reward
 
-static func is_rewardable_skill_effect(
+static func calculate_item_experience(
+	result: ItemExecutionResult
+) -> int:
+	
+	if result == null or not result.was_executed():
+		return 0
+		
+	var context = result.context
+	
+	for execution in context.effect_execution_results:
+		
+		for effect_result in execution.target_results:
+			
+			if not effect_result.is_successful():
+				continue
+				
+			if not is_rewardable_effect(
+				context.caster,
+				execution.effect,
+				effect_result.target,
+				effect_result
+			):
+				continue
+				
+			return SUCCESSFUL_ACTION_XP
+			
+	return 0
+
+static func is_rewardable_effect(
 	caster: Unit,
 	effect: SkillEffect,
 	target: Unit,
@@ -110,7 +138,11 @@ static func is_rewardable_skill_effect(
 			and target.team != 2
 		)
 	
-	if effect is HealEffect or effect is ReviveEffect:
+	if (
+		effect is HealEffect
+		or effect is ReviveEffect
+		or effect is RestoreMPEffect
+	):
 		return caster.is_ally_of(target)
 	
 	if effect is ApplyStatusEffect:
@@ -130,6 +162,20 @@ static func is_rewardable_skill_effect(
 		return is_rewardable_status_removal(caster, target, effect, effect_result)
 	
 	return false
+
+static func is_rewardable_skill_effect(
+	caster: Unit,
+	effect: SkillEffect,
+	target: Unit,
+	effect_result: SkillEffectResult = null
+) -> bool:
+
+	return is_rewardable_effect(
+		caster,
+		effect,
+		target,
+		effect_result
+	)
 
 static func is_rewardable_status_nature(
 	caster: Unit,

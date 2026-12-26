@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="Consumable" format=3 uid="uid://3f34tbgbvori"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_o5o5l"]
+[ext_resource type="Script" uid="uid://bh6nv7hij8avp" path="res://consumable.gd" id="2_e0yjg"]
+[ext_resource type="Script" uid="uid://dedtrm6c5rc4l" path="res://removeStatusEffect.gd" id="2_sj5gw"]
+[ext_resource type="Resource" uid="uid://48aavl76vt74" path="res://data/status_effects/poison.tres" id="3_irjpj"]
+
+[sub_resource type="Resource" id="Resource_sj5gw"]
+script = ExtResource("2_sj5gw")
+removal_mode = 0
+status = ExtResource("3_irjpj")
+metadata/_custom_type_script = "uid://dedtrm6c5rc4l"
+
+[resource]
+script = ExtResource("2_e0yjg")
+effects = Array[ExtResource("1_o5o5l")]([SubResource("Resource_sj5gw")])
+id = "antidote"
+item_name = "Antidote"
+description = "Remove o status POISON."
+metadata/_custom_type_script = "uid://bh6nv7hij8avp"

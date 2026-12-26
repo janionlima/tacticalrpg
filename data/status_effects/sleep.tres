@@ -10,5 +10,5 @@ status_name = "Sleep"
 description = "O alvo entra em sono profundo durante a duração do efeito. Ataques físicos podem acordá-lo"
 nature = 1
 removal_triggers = 1
-action_restrictions = 15
+action_restrictions = 63
 metadata/_custom_type_script = "uid://c3gvfyodta0c1"

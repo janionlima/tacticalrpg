@@ -223,20 +223,31 @@ static func _execute_status_action(
 	
 	return result
 
+static func can_remove_status(
+	target: Unit,
+	status_id: String
+) -> bool:
+
+	if target == null or not target.is_active():
+		return false
+
+	var instance = target.get_status_instance(status_id)
+
+	if instance == null or instance.is_expired():
+		return false
+
+	if not instance.status.removable:
+		return false
+
+	return true
+
+
 static func remove_status(
 	target: Unit,
 	status_id: String
 ) -> bool:
-	
-	if target == null or not target.is_active():
+
+	if not can_remove_status(target, status_id):
 		return false
-		
-	var instance = target.get_status_instance(status_id)
-	
-	if instance == null or instance.is_expired():
-		return false
-	
-	if not instance.status.removable:
-		return false
-	
+
 	return target.remove_status_instance(status_id)

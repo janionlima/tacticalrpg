@@ -10,5 +10,5 @@ status_name = "Fear"
 description = "Uma unidade aterrorizada perde temporariamente sua capacidade de combater, mas ainda pode se mover."
 nature = 1
 default_duration = 2
-action_restrictions = 14
+action_restrictions = 62
 metadata/_custom_type_script = "uid://c3gvfyodta0c1"

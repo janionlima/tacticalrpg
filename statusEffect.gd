@@ -24,7 +24,8 @@ enum ActionRestriction {
 	BASIC_ATTACK = 2,
 	TECHNIQUE = 4,
 	MAGIC = 8,
-	WEAPON_SKILL = 16
+	WEAPON_SKILL = 16,
+	ITEM = 32
 }
 
 enum RemovalTrigger {
@@ -74,7 +75,8 @@ var removal_triggers: int = 0
 	"Basic Attack:2",
 	"Technique:4",
 	"Magic:8",
-	"Weapon Skill:16"
+	"Weapon Skill:16",
+	"Item:32"
 )
 var action_restrictions: int = 0
 

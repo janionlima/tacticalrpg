@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="Consumable" format=3 uid="uid://cfm7ndimey0qu"]
+
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_86aj0"]
+[ext_resource type="Script" uid="uid://bh6nv7hij8avp" path="res://consumable.gd" id="2_1lltx"]
+[ext_resource type="Script" uid="uid://e5ub7s1rnk1o" path="res://healEffect.gd" id="2_tolgj"]
+
+[sub_resource type="Resource" id="Resource_tolgj"]
+script = ExtResource("2_tolgj")
+base_power = 10
+metadata/_custom_type_script = "uid://e5ub7s1rnk1o"
+
+[resource]
+script = ExtResource("2_1lltx")
+effects = Array[ExtResource("1_86aj0")]([SubResource("Resource_tolgj")])
+id = "potion"
+item_name = "Potion"
+description = "Recupera 10 HP de uma unidade aliada."
+metadata/_custom_type_script = "uid://bh6nv7hij8avp"

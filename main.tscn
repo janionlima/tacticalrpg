@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://ts63ck277mea" path="res://main.gd" id="1_ig7tw"]
 [ext_resource type="Script" uid="uid://by3l4s8loafbx" path="res://skillPanel.gd" id="2_0xm2m"]
+[ext_resource type="Script" uid="uid://pxjdcc7w523e" path="res://itemPanel.gd" id="2_7mycd"]
 [ext_resource type="Script" uid="uid://dph0sca4n8cj5" path="res://battleLogPanel.gd" id="3_h2yge"]
 [ext_resource type="Script" uid="uid://b15p3cs00080g" path="res://battleNotificationPanel.gd" id="4_1bvp3"]
 [ext_resource type="Script" uid="uid://de3yb0l6y5v1u" path="res://battleResultPanel.gd" id="5_lquwl"]
@@ -186,6 +187,34 @@ text = "Itens"
 layout_mode = 2
 tooltip_text = "Encerrar turno da unidade"
 text = "Aguardar"
+
+[node name="ItemPanel" type="PanelContainer" parent="CanvasLayer" unique_id=497607842]
+visible = false
+custom_minimum_size = Vector2(250, 0)
+offset_right = 40.0
+offset_bottom = 40.0
+script = ExtResource("2_7mycd")
+
+[node name="ItemVBox" type="VBoxContainer" parent="CanvasLayer/ItemPanel" unique_id=1435565401]
+layout_mode = 2
+
+[node name="TitleLabel" type="Label" parent="CanvasLayer/ItemPanel/ItemVBox" unique_id=134739700]
+layout_mode = 2
+text = "Itens"
+
+[node name="ItemScroll" type="ScrollContainer" parent="CanvasLayer/ItemPanel/ItemVBox" unique_id=964345323]
+custom_minimum_size = Vector2(0, 180)
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="ItemList" type="VBoxContainer" parent="CanvasLayer/ItemPanel/ItemVBox/ItemScroll" unique_id=1008952834]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CancelButton" type="Button" parent="CanvasLayer/ItemPanel/ItemVBox" unique_id=694710828]
+layout_mode = 2
+text = "Cancelar"
 
 [node name="SkillPanel" type="PanelContainer" parent="CanvasLayer" unique_id=688891222]
 visible = false

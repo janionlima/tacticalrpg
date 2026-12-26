@@ -10,5 +10,5 @@ status_name = "Stun"
 description = "Atordoa o alvo, impedindo a realização de ações durante o próximo turno dele."
 nature = 1
 default_duration = 1
-action_restrictions = 15
+action_restrictions = 63
 metadata/_custom_type_script = "uid://c3gvfyodta0c1"
