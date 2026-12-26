@@ -1,11 +1,11 @@
 [gd_scene format=3 uid="uid://b1eoqkqf2nvmw"]
 
-[ext_resource type="Script" uid="uid://ts63ck277mea" path="res://main.gd" id="1_ig7tw"]
-[ext_resource type="Script" uid="uid://by3l4s8loafbx" path="res://skillPanel.gd" id="2_0xm2m"]
-[ext_resource type="Script" uid="uid://pxjdcc7w523e" path="res://itemPanel.gd" id="2_7mycd"]
-[ext_resource type="Script" uid="uid://dph0sca4n8cj5" path="res://battleLogPanel.gd" id="3_h2yge"]
-[ext_resource type="Script" uid="uid://b15p3cs00080g" path="res://battleNotificationPanel.gd" id="4_1bvp3"]
-[ext_resource type="Script" uid="uid://de3yb0l6y5v1u" path="res://battleResultPanel.gd" id="5_lquwl"]
+[ext_resource type="Script" uid="uid://ts63ck277mea" path="res://scripts/main.gd" id="1_ig7tw"]
+[ext_resource type="Script" uid="uid://by3l4s8loafbx" path="res://scripts/ui/skillPanel.gd" id="2_0xm2m"]
+[ext_resource type="Script" uid="uid://pxjdcc7w523e" path="res://scripts/ui/itemPanel.gd" id="2_7mycd"]
+[ext_resource type="Script" uid="uid://dph0sca4n8cj5" path="res://scripts/ui/battleLogPanel.gd" id="3_h2yge"]
+[ext_resource type="Script" uid="uid://b15p3cs00080g" path="res://scripts/ui/battleNotificationPanel.gd" id="4_1bvp3"]
+[ext_resource type="Script" uid="uid://de3yb0l6y5v1u" path="res://scripts/ui/battleResultPanel.gd" id="5_lquwl"]
 
 [node name="Main" type="Node2D" unique_id=786545253]
 script = ExtResource("1_ig7tw")

@@ -1,8 +1,8 @@
 [gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c6q7yr8v32jlb"]
 
-[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_tpccr"]
-[ext_resource type="Script" uid="uid://bufmahr1c76yv" path="res://reviveEffect.gd" id="2_o2vgv"]
-[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_xb4l4"]
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://scripts/resources/skillEffect.gd" id="1_tpccr"]
+[ext_resource type="Script" uid="uid://bufmahr1c76yv" path="res://scripts/resources/reviveEffect.gd" id="2_o2vgv"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://scripts/resources/skill.gd" id="2_xb4l4"]
 
 [sub_resource type="Resource" id="Resource_o2vgv"]
 script = ExtResource("2_o2vgv")

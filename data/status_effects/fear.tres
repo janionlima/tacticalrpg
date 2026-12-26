@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="StatusEffect" format=3 uid="uid://b57proebb4qnc"]
 
-[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://statusEffectAction.gd" id="1_w100j"]
-[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://statusEffect.gd" id="2_cegox"]
+[ext_resource type="Script" uid="uid://c4qryd0m1p4t2" path="res://scripts/resources/statusEffectAction.gd" id="1_w100j"]
+[ext_resource type="Script" uid="uid://c3gvfyodta0c1" path="res://scripts/resources/statusEffect.gd" id="2_cegox"]
 
 [resource]
 script = ExtResource("2_cegox")

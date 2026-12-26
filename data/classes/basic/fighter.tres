@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="UnitClass" format=3 uid="uid://be5t11y65i8ss"]
 
-[ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://unitClass.gd" id="1_fntr1"]
-[ext_resource type="Script" uid="uid://cqxwsv8hpkyq5" path="res://classLevelData.gd" id="1_vrpdv"]
+[ext_resource type="Script" uid="uid://n311dqw34x2g" path="res://scripts/resources/unitClass.gd" id="1_fntr1"]
+[ext_resource type="Script" uid="uid://cqxwsv8hpkyq5" path="res://scripts/resources/classLevelData.gd" id="1_vrpdv"]
 
 [sub_resource type="Resource" id="Resource_0xm2m"]
 script = ExtResource("1_vrpdv")

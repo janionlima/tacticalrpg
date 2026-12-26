@@ -1,9 +1,9 @@
 [gd_resource type="Resource" script_class="Skill" format=3 uid="uid://c4xqe3g5tlbkn"]
 
-[ext_resource type="Script" uid="uid://dc4fnsd4khysa" path="res://skillArea.gd" id="1_fvnny"]
-[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_p0kie"]
-[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_1eicy"]
-[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="3_8nodw"]
+[ext_resource type="Script" uid="uid://dc4fnsd4khysa" path="res://scripts/resources/skillArea.gd" id="1_fvnny"]
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://scripts/resources/skillEffect.gd" id="1_p0kie"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://scripts/resources/skill.gd" id="2_1eicy"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://scripts/resources/damageEffect.gd" id="3_8nodw"]
 
 [sub_resource type="Resource" id="Resource_fvnny"]
 script = ExtResource("1_fvnny")

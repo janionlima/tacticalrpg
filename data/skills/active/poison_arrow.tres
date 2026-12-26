@@ -1,9 +1,9 @@
 [gd_resource type="Resource" script_class="Skill" format=3 uid="uid://cii2m4l6b5r6w"]
 
-[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://skillEffect.gd" id="1_pg76u"]
-[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://damageEffect.gd" id="2_3h5qy"]
-[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://skill.gd" id="2_kj2wi"]
-[ext_resource type="Script" uid="uid://dpohgjwhvonox" path="res://applyStatusEffect.gd" id="3_2mgn1"]
+[ext_resource type="Script" uid="uid://dl7ooucgkbstk" path="res://scripts/resources/skillEffect.gd" id="1_pg76u"]
+[ext_resource type="Script" uid="uid://boh78xlsaihc2" path="res://scripts/resources/damageEffect.gd" id="2_3h5qy"]
+[ext_resource type="Script" uid="uid://8edi2y7gttqi" path="res://scripts/resources/skill.gd" id="2_kj2wi"]
+[ext_resource type="Script" uid="uid://dpohgjwhvonox" path="res://scripts/resources/applyStatusEffect.gd" id="3_2mgn1"]
 [ext_resource type="Resource" uid="uid://48aavl76vt74" path="res://data/status_effects/poison.tres" id="4_lt3v3"]
 
 [sub_resource type="Resource" id="Resource_tly38"]
