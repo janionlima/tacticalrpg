@@ -5,6 +5,7 @@ const MAP_HEIGHT = 6
 
 const TILE_WIDTH = 64
 const TILE_HEIGHT = 32
+const ELEVATION_STEP_PIXELS: float = 12
 
 const MAP_ORIGIN = Vector2(400,75)
 
@@ -34,6 +35,10 @@ enum AttackResult {
 	DAMAGED,
 	INCAPACITATED
 }
+
+var battle_grid: BattleGrid
+var tile_overlays: Dictionary = {}
+var movement_search_result: MovementSearchResult
 
 var current_turn_team:Team = Team.ALLIES
 var current_action_mode:ActionMode = ActionMode.NONE
@@ -167,7 +172,10 @@ var battle_supplies: Inventory = Inventory.new(8, true)
 @export_file("*.tscn") var main_menu_scene_path: String = ""
 
 func _draw() -> void:
-	draw_battlefield()
+	if battle_grid == null:
+		return
+	
+	tile_overlays.clear()
 	
 	match current_action_mode:
 		ActionMode.ATTACK:
@@ -183,22 +191,13 @@ func _draw() -> void:
 		draw_item_range()
 	
 	draw_hovered_tile()
-	
-	for i in range(units.size()):
-		var cell = units[i].cell
-		
-		if is_incapacitated(i) or not is_alive(i):
-			draw_incapacitated_unit(cell)
-		else:
-			draw_unit(cell)
-		
-		if i == selected_unit_index and is_unit_active(i):
-			draw_selected_unit(cell)
-	
-	for unit in units:
-		draw_unit_statuses(unit)
+	draw_battlefield()
 
 func _ready() -> void:
+	#inicialização do mapa
+	initialize_battle_grid()
+	
+	#Conexões de componentes visuais
 	action_panel.resized.connect(update_action_panel_position)
 	skill_panel.resized.connect(update_skill_panel_position)
 	new_turno_button.pressed.connect(reset_turn)
@@ -247,17 +246,11 @@ func _ready() -> void:
 	units[2].learned_skills.append("sleep")
 	units[3].learned_skills.append("poison_arrow")
 	
-	# Temporário: validação da seleção de consumíveis.
-	# Elara ferida e com MP reduzido.
-	units[2].take_damage(5)
-	units[2].spend_mp(5)
-	# Ziro incapacitado.
-	units[3].take_damage(units[3].hp)
-	# Aldric envenenado.
-	StatusSystem.apply_status(
-		units[0],
-		StatusDatabase.get_status("poison")
-	)
+	var stun = StatusDatabase.get_status("stun")
+	var root = StatusDatabase.get_status("root")
+	StatusSystem.apply_status(units[5], stun, units[3])
+	StatusSystem.apply_status(units[4], root, units[3])
+	
 	
 	
 	start_turn(Team.ALLIES)
@@ -325,13 +318,32 @@ func _on_move_button_pressed() -> void:
 	if not can_select_unit_move():
 		return
 	
+	if battle_grid == null:
+		return
+	
 	clear_action_selection()
+	
+	var unit := units[selected_unit_index]
+	
+	movement_search_result = (
+		MovementSystem.calculate_reachable_cells(
+			unit,
+			unit.get_movement_range(),
+			battle_grid,
+			units
+		)
+	)
+	
+	if movement_search_result.destinations.is_empty():
+		movement_search_result = null
+		
+		log_battle("Nenhum destino acessível para esta unidade!", Color.YELLOW, true)
+		return
+	
 	current_action_mode = ActionMode.MOVE
 	update_action_panel()
 	print("Modo de movimentação ativado!")
 	queue_redraw()
-	
-	return
 
 func _on_skill_selected(skill_id: String) -> void:
 	if not can_selected_unit_act():
@@ -417,24 +429,153 @@ func _on_item_selected(item_id: String) -> void:
 func _on_item_selection_cancelled() -> void:
 	clear_action_selection()
 
+func initialize_battle_grid() -> void:
+	battle_grid = BattleGrid.new(
+		Vector2i(MAP_WIDTH, MAP_HEIGHT),
+		TerrainDatabase.get_terrain("plain")
+	)
+	
+	# Estrada
+	for x in range(MAP_WIDTH):
+		battle_grid.set_terrain(
+			Vector2i(x, 3),
+			TerrainDatabase.get_terrain("road")
+		)
+		
+	# Floresta
+	set_terrain_cells("forest", [
+		Vector2i(1, 1),
+		Vector2i(2, 1),
+		Vector2i(3, 1),
+		Vector2i(2, 2)
+	])
+	
+	# Terreno rochoso
+	set_terrain_cells("rocky_ground", [
+		Vector2i(6, 1),
+		Vector2i(7, 1),
+		Vector2i(7, 2)
+	])
+	
+	# Água rasa
+	set_terrain_cells("shallow_water", [
+		Vector2i(7, 4),
+		Vector2i(8, 4),
+		Vector2i(8, 5)
+	])
+	
+	# Água profunda
+	set_terrain_cells("deep_water", [
+		Vector2i(9, 4),
+		Vector2i(9, 5)
+	])
+	
+	# Parede
+	set_terrain_cells("wall", [
+		Vector2i(4, 0),
+		Vector2i(4, 1)
+	])
+	
+	# Colina na região da floresta
+	for cell in [
+		Vector2i(2, 1),
+		Vector2i(3, 1),
+		Vector2i(2, 2),
+		Vector2i(3, 2)
+	]:
+		battle_grid.set_elevation(cell, 1)
+
+	# Região elevada de terreno rochoso
+	for cell in [
+		Vector2i(6, 1),
+		Vector2i(7, 1),
+		Vector2i(6, 2),
+		Vector2i(7, 2)
+	]:
+		battle_grid.set_elevation(cell, 1)
+
+	# Pico da região rochosa
+	battle_grid.set_elevation(Vector2i(7, 1), 2)
+
+func set_terrain_cells(
+	terrain_id: String,
+	coordinates: Array[Vector2i]
+) -> void:
+	var terrain := TerrainDatabase.get_terrain(terrain_id)
+	
+	if terrain == null:
+		push_error("Terreno inexistente: " + terrain_id)
+		return
+		
+	for cell in coordinates:
+		if not battle_grid.set_terrain(cell, terrain):
+			push_warning(
+				"Não foi possível alterar a célula: "
+				+ str(cell)
+			)
+
+func get_cell_elevation(
+	coordinates: Vector2i
+) -> int:
+	if battle_grid == null:
+		return 0
+		
+	var battle_cell := battle_grid.get_cell(coordinates)
+	
+	if battle_cell == null:
+		return 0
+	
+	return battle_cell.elevation
+
 func grid_to_screen(cell: Vector2i) -> Vector2:
 	var screen_x = (cell.x - cell.y) * TILE_WIDTH / 2.0
 	var screen_y = (cell.x + cell.y) * TILE_HEIGHT / 2.0
+	screen_y -= get_cell_elevation(cell) * ELEVATION_STEP_PIXELS
 	return MAP_ORIGIN + Vector2(screen_x, screen_y)
 
-func screen_to_grid(mouse_pos: Vector2) ->Vector2i:
-	var local_pos = mouse_pos - MAP_ORIGIN
+func screen_to_grid(
+	mouse_pos: Vector2
+) -> Vector2i:
+	var ordered_cells := get_render_order()
 	
-	var u = local_pos.x / (TILE_WIDTH / 2.0)
-	var v = local_pos.y / (TILE_HEIGHT / 2.0)
-	
-	var grid_x = (u + v) / 2.0
-	var grid_y = (v - u) / 2.0
-	
-	return Vector2i(
-		roundi(grid_x),
-		roundi(grid_y)
-	)
+	for i in range(ordered_cells.size() - 1, -1, -1):		
+		var cell: Vector2i = ordered_cells[i]
+		
+		var points := get_tile_points(
+			grid_to_screen(cell)
+		)
+		
+		if Geometry2D.is_point_in_polygon(
+			mouse_pos,
+			points
+		):
+			return cell
+		
+		var left_face := get_terrain_front_face(
+			cell,
+			Vector2i(0, 1)
+		)
+		
+		if not left_face.is_empty():
+			if Geometry2D.is_point_in_polygon(
+				mouse_pos,
+				left_face
+			):
+				return cell
+				
+		var right_face := get_terrain_front_face(
+			cell,
+			Vector2i(1, 0)
+		)
+		
+		if not right_face.is_empty():
+			if Geometry2D.is_point_in_polygon(
+				mouse_pos,
+				right_face
+			):
+				return cell
+				
+	return Vector2i(-1, -1)
 
 func grid_distance(a: Vector2i, b: Vector2i) -> int:
 	return abs(a.x - b.x) + abs(a.y - b.y)
@@ -451,12 +592,7 @@ func draw_tile(
 	outline_color: Color,
 	outline_width: float = 1.0
 ):
-	var points = PackedVector2Array([
-		center + Vector2(0, -TILE_HEIGHT/2.0),
-		center + Vector2(TILE_WIDTH/2.0, 0),
-		center + Vector2(0, TILE_HEIGHT/2.0),
-		center + Vector2(-TILE_WIDTH/2.0, 0)
-	])
+	var points := get_tile_points(center)
 	
 	draw_colored_polygon(points,fill_color)
 	
@@ -472,17 +608,151 @@ func draw_tile(
 		outline, outline_color, outline_width, true
 	)
 
-func draw_battlefield():
-	for y in range(MAP_HEIGHT):
-		for x in range(MAP_WIDTH):
-			var center = grid_to_screen(Vector2i(x,y))
+func get_tile_points(
+	center: Vector2
+) -> PackedVector2Array:
+	return PackedVector2Array([
+		center + Vector2(0, -TILE_HEIGHT / 2.0),
+		center + Vector2(TILE_WIDTH / 2.0, 0),
+		center + Vector2(0, TILE_HEIGHT / 2.0),
+		center + Vector2(-TILE_WIDTH / 2.0, 0)
+	])
+
+func get_terrain_front_face(
+	cell: Vector2i,
+	direction: Vector2i
+) -> PackedVector2Array:
+	var height_difference: int = (
+		get_cell_elevation(cell)
+		- get_cell_elevation(cell + direction)
+	)
+	
+	if height_difference <= 0:
+		return PackedVector2Array()
+		
+	var drop := Vector2(
+		0,
+		height_difference * ELEVATION_STEP_PIXELS
+	)
+	
+	var points := get_tile_points(
+		grid_to_screen(cell)
+	)
+	
+	var edge_start: Vector2
+	var edge_end: Vector2
+	
+	if direction == Vector2i(1, 0):
+		edge_start = points[1]
+		edge_end = points[2]
+	elif direction == Vector2i(0, 1):
+		edge_start = points[2]
+		edge_end = points[3]
+	else:
+		return PackedVector2Array()
+	
+	return PackedVector2Array([
+		edge_start,
+		edge_end,
+		edge_end + drop,
+		edge_start + drop
+	])
+
+func get_render_order() -> Array[Vector2i]:
+	var ordered_cells: Array[Vector2i] = []
+	
+	if battle_grid == null:
+		return ordered_cells
+		
+	for depth in range(
+		battle_grid.size.x + battle_grid.size.y - 1
+	):
+		for x in range(battle_grid.size.x):
+			var cell := Vector2i(x, depth - x)
 			
-			var tile_color = Color("#668f50")
+			if battle_grid.is_inside(cell):
+				ordered_cells.append(cell)
+				
+	return ordered_cells
+
+func queue_tile_overlay(
+	cell: Vector2i,
+	fill_color: Color,
+	outline_color: Color,
+	outline_width: float = 1.0
+) -> void:
+	if not tile_overlays.has(cell):
+		tile_overlays[cell] = []
+		
+	tile_overlays[cell].append({
+		"fill": fill_color,
+		"outline": outline_color,
+		"width": outline_width
+	})
+
+func draw_battlefield() -> void:
+	if battle_grid == null:
+		return
+		
+	for coordinates in get_render_order():
+		
+		var battle_cell := battle_grid.get_cell(
+			coordinates
+		)
+		
+		var center := grid_to_screen(coordinates)
+		
+		var tile_color: Color = (
+			battle_cell.terrain.map_color
+		)
+		
+		if (coordinates.x + coordinates.y) % 2 != 0:
+			tile_color = tile_color.darkened(0.08)
 			
-			if (x + y) % 2 == 0:
-				tile_color = Color("#729c59")
+		var outline_color := tile_color.darkened(0.40)
+		
+		# Face lateral direita
+		var right_face := get_terrain_front_face(
+			coordinates,
+			Vector2i(1, 0)
+		)
+		
+		if not right_face.is_empty():
+			draw_colored_polygon(
+				right_face,
+				tile_color.darkened(0.40)
+			)
 			
-			draw_tile(center, tile_color, Color("#405d38"))
+		# Face lateral esquerda
+		var left_face := get_terrain_front_face(
+			coordinates,
+			Vector2i(0, 1)
+		)
+		
+		if not left_face.is_empty():
+			draw_colored_polygon(
+				left_face,
+				tile_color.darkened(0.25)
+			)
+			
+		# Superfície
+		draw_tile(
+			center,
+			tile_color,
+			outline_color
+		)
+		
+		# Marcações da célula
+		for overlay in tile_overlays.get(coordinates, []):
+			draw_tile(
+				center,
+				overlay["fill"],
+				overlay["outline"],
+				overlay["width"]
+			)
+			
+		# Unidades e indicadores
+		draw_units_on_cell(coordinates)
 
 func draw_unit(cell: Vector2i):
 	var center = grid_to_screen(cell)
@@ -541,6 +811,51 @@ func draw_incapacitated_unit(cell: Vector2i) -> void:
 		5,
 		Color("#e8bd91")
 	)
+
+func draw_units_on_cell(cell: Vector2i) -> void:
+	# Unidades caídas
+	for i in range(units.size()):
+		if units[i].cell != cell:
+			continue
+			
+		if is_incapacitated(i) or not is_alive(i):
+			draw_incapacitated_unit(cell)
+		
+	# Unidades ativas
+	for i in range(units.size()):
+		if units[i].cell != cell:
+			continue
+		
+		if not is_unit_active(i):
+			continue
+		
+		draw_unit(cell)
+		
+		if i == selected_unit_index:
+			draw_selected_unit(cell)
+		
+		draw_unit_statuses(units[i])
+
+func get_unit_index_at_cell(cell: Vector2i) -> int:
+	var fallback_index: int = -1
+	
+	for i in range(units.size()):
+		if units[i].cell != cell:
+			continue
+			
+		if is_unit_active(i):
+			return i
+			
+		if (
+			fallback_index == -1
+			or (
+				is_alive(i)
+				and not is_alive(fallback_index)
+			)
+		):
+			fallback_index = i
+			
+	return fallback_index
 
 func get_available_menu_rect() -> Rect2:
 	var viewport_rect = get_viewport_rect()
@@ -731,22 +1046,19 @@ func draw_hovered_tile():
 	if hovered_cell.x < 0:
 		return
 	
-	var center = grid_to_screen(hovered_cell)
-	
-	draw_tile(
-		center,
+	queue_tile_overlay(
+		hovered_cell,
 		Color(1.0, 0.85, 0.2, 0.45),
 		Color("#fff2a0"),
-		2.0)
+		2.0
+	)
 
 func draw_selected_tile():
 	if selected_cell.x < 0:
 		return
 	
-	var center = grid_to_screen(selected_cell)
-	
-	draw_tile(
-		center,
+	queue_tile_overlay(
+		selected_cell,
 		Color(0.2, 0.5, 1.0, 0.45),
 		Color("#9cc9ff"),
 		2.0
@@ -781,9 +1093,8 @@ func draw_attack_range() -> void:
 	var cells = get_attack_range_cells(unit)
 	
 	for cell in cells:
-		var center = grid_to_screen(cell)
-		draw_tile(
-			center,
+		queue_tile_overlay(
+			cell,
 			Color(1.0, 0.2, 0.2, 0.35),
 			Color(1.0, 0.2, 0.2, 0.8),
 			1.0
@@ -816,26 +1127,27 @@ func draw_skill_range() -> void:
 			if validation != SkillSystem.SkillUseResult.SUCCESS:
 				continue
 		
-		draw_tile(
-			grid_to_screen(cell), 
+		queue_tile_overlay(
+			cell,
 			Color(0.65, 0.25, 0.85, 0.40),
-			Color(0.65, 0.25, 0.85, 0.85)
-			)
+			Color(0.65, 0.25, 0.85, 0.85),
+			1.0
+		)
+		
 	if positional_skill:
 		draw_skill_area_preview(unit, skill)
 		return
 		
 	var valid_targets = get_valid_skill_target_indices(unit, skill)
 	
-	for target_index in valid_targets:
-		var center = grid_to_screen(units[target_index].cell)
-		draw_tile(
-			center,
+	for target_index in valid_targets:		
+		queue_tile_overlay(
+			units[target_index].cell,
 			Color(1.0, 0.85, 0.15, 0.60),
 			Color(1.0, 0.85, 0.15, 1.0),
-			2
+			2.0
 		)
-	
+
 func draw_skill_area_preview(
 	caster: Unit,
 	skill: Skill
@@ -863,8 +1175,8 @@ func draw_skill_area_preview(
 	)
 	
 	for cell in affected_cells:
-		draw_tile(
-			grid_to_screen(cell),
+		queue_tile_overlay(
+			cell,
 			Color(1.0, 0.45,0.1,0.50),
 			Color(1.0, 0.5, 0.15, 1.0),
 			2.0
@@ -878,8 +1190,8 @@ func draw_skill_area_preview(
 	)
 	
 	for unit in affected_units:
-		draw_tile(
-			grid_to_screen(unit.cell),
+		queue_tile_overlay(
+			unit.cell,
 			Color(1.0, 0.85, 0.15, 0.60),
 			Color(1.0, 0.85, 0.15, 1.0),
 			3.0
@@ -1023,8 +1335,8 @@ func draw_item_range() -> void:
 		
 	var range_cells = get_item_range_cells(unit, item)
 	for cell in range_cells:
-		draw_tile(
-			grid_to_screen(cell),
+		queue_tile_overlay(
+			cell,
 			Color(0.10, 0.80, 0.75, 0.35),
 			Color(0.10, 0.80, 0.75, 0.85),
 			1.0
@@ -1034,8 +1346,8 @@ func draw_item_range() -> void:
 		unit, selected_item_id
 	)
 	for target_index in valid_targets:
-		draw_tile(
-			grid_to_screen(units[target_index].cell),
+		queue_tile_overlay(
+			units[target_index].cell,
 			Color(0.45, 1.0, 0.50, 0.60),
 			Color(0.80, 1.0, 0.85, 1.0),
 			2.0
@@ -1215,13 +1527,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				
 				selected_cell = cell
 				
-				var clicked_unit_index = -1
-				
-				# Descobre se existe uma unidade na célula clicada.
-				for i in range(units.size()):
-					if units[i].cell == cell:
-						clicked_unit_index = i
-						break
+				var clicked_unit_index = get_unit_index_at_cell(cell)
 				
 				if current_action_mode == ActionMode.ATTACK:
 					
@@ -1290,19 +1596,45 @@ func handle_move_selection(cell: Vector2i) -> void:
 		log_battle("Selecione uma célula de destino diferente!", Color.YELLOW)
 		return
 	
-	if not is_cell_in_movement_range(cell):
-		log_battle("Destino fora do alcance do movimento!", Color.YELLOW)
-		return
+	#Revalidação do estado atual da batalha
+	movement_search_result = (
+		MovementSystem.calculate_reachable_cells(
+			unit, 
+			unit.get_movement_range(),
+			battle_grid,
+			units
+		)
+	)
 	
 	if is_cell_occupied(cell):
 		log_battle("Esta célula já está ocupada!", Color.YELLOW)
 		return
+	
+	if not MovementSystem.can_traverse_cell(
+		unit,
+		cell,
+		battle_grid,
+		units
+	):
+		log_battle("Esta célula está bloqueada!", Color.YELLOW)
+		return
+	
+	var path := movement_search_result.get_path_to(cell)
+	
+	if path.is_empty():
+		log_battle("Destino fora do alcance ou sem caminho válido!", Color.YELLOW)
+		return
+	
+	var movement_cost := movement_search_result.get_cost(cell)
 	
 	#Executando a movimentação
 	unit.cell = cell
 	unit.has_moved = true
 	selected_cell = cell
 	print(unit.unit_name, " se moveu para ", cell)
+	
+	print("Custo de movimento: ", movement_cost)
+	print("Caminho: ", path)
 	
 	clear_action_selection()
 	update_unit_info()
@@ -1755,6 +2087,7 @@ func clear_action_selection() -> void:
 	current_action_mode = ActionMode.NONE
 	selected_skill_id = ""
 	selected_item_id = ""
+	movement_search_result = null
 	
 	skill_panel.hide()
 	item_panel.hide()
@@ -1762,16 +2095,7 @@ func clear_action_selection() -> void:
 	update_action_panel()
 	queue_redraw()
 
-func is_cell_in_movement_range(cell: Vector2i) -> bool:
-	if not can_select_unit_move():
-		return false
-	
-	var unit = units[selected_unit_index]
-	
-	var distance = grid_distance(unit.cell, cell)
-	
-	return distance <= unit.get_movement_range()
-	
+
 func is_cell_target_skill(skill: Skill) -> bool:
 	if skill == null:
 		return false
@@ -1782,35 +2106,59 @@ func is_cell_target_skill(skill: Skill) -> bool:
 	]
 
 func draw_movement_range() -> void:
-	if selected_unit_index == -1:
+	if not can_select_unit_move():
 		return
 	
-	for x in range(MAP_WIDTH):
-		for y in range(MAP_HEIGHT):
-			var cell = Vector2i(x, y)
+	if movement_search_result == null:
+		return
+	
+	# Destinos válidos
+	for cell in movement_search_result.destinations:
+		queue_tile_overlay(
+			cell,
+			Color(0.2, 0.7, 1.0, 0.25),
+			Color(0.2, 0.7, 1.0, 0.85),
+			2.0
+		)
+	# Células que podem ser atravessadas
+	for cell in movement_search_result.costs.keys():
+		if cell == movement_search_result.origin:
+			continue
 			
-			if is_cell_in_movement_range(cell):
-				var center = grid_to_screen(cell)
-				
-				if is_cell_occupied(cell):
-					draw_tile(
-					center,
-					Color(1.0, 0.2, 0.2, 0.35),
-					Color(1.0, 0.2, 0.2, 0.8),
-					1.0 )
-				else:
-					draw_tile(
-					center,
-					Color(0.2, 0.7, 1.0, 0.25),
-					Color(0.2, 0.7, 1.0, 0.65),
-					1.0 )
+		if movement_search_result.can_end_at(cell):
+			continue
+			
+		queue_tile_overlay(
+			cell,
+			Color(0.2, 0.7, 1.0, 0.05),
+			Color(0.2, 0.7, 1.0, 0.85),
+			2.0
+		)
+		
+	draw_movement_path_preview()
+
+func draw_movement_path_preview() -> void:
+	if movement_search_result == null:
+		return
+		
+	var path := movement_search_result.get_path_to(
+		hovered_cell
+	)
+	
+	if path.is_empty():
+		return
+		
+	for i in range(1, path.size()):
+		queue_tile_overlay(
+			path[i],
+			Color(1.0, 0.8, 0.25, 0.40),
+			Color(1.0, 0.85, 0.35, 1.0),
+			2.0
+		)
 
 func update_hovered_unit_info() -> void:
-	for i in range(units.size()):
-		if units[i].cell == hovered_cell:
-			update_unit_info(i)
-			return
-	update_unit_info()
+	var unit_index = get_unit_index_at_cell(hovered_cell)
+	update_unit_info(unit_index)
 
 func begin_team_status_turn(team: Team) -> void:
 	for unit in units:
@@ -1932,13 +2280,42 @@ func run_enemy_turn() ->void:
 					target.unit_name,
 					" como alvo!"
 				)
-				# Busca uma posição dentro do alcance da arma.
-				var destination = find_best_move(enemy, target.cell)
-				
-				if destination != enemy.cell:
-					enemy.cell = destination
-					enemy.has_moved = true
-					print(enemy.unit_name, " se moveu para ", destination)
+				# Busca uma posição dentro do alcance da arma
+				if (
+					enemy.can_perform_movement()
+					and not enemy.has_moved
+					and not enemy.has_acted
+				):
+					var movement_result := (
+						MovementSystem.calculate_reachable_cells(
+							enemy,
+							enemy.get_movement_range(),
+							battle_grid,
+							units
+						)
+					)
+					var destination := find_best_move(enemy, target.cell, movement_result)
+					
+					if destination != enemy.cell:
+						var path := movement_result.get_path_to(
+							destination
+						)
+						
+						if not path.is_empty():							
+							var movement_cost := movement_result.get_cost(
+								destination
+							)
+							
+							enemy.cell = destination
+							enemy.has_moved = true
+							
+							print(
+								enemy.unit_name,
+								" se moveu para ",
+								destination
+							)
+							print("Custo de movimento: ", movement_cost)
+							print("Caminho: ", path)
 					
 				if not enemy.can_perform_basic_attack():
 					print(enemy.unit_name," está impedido de atacar!")
@@ -1976,34 +2353,72 @@ func find_nearest_ally(enemy_cell: Vector2i) -> int:
 	
 	return nearest_ally_index
 
-func find_best_move(enemy: Unit, target_cell: Vector2i) -> Vector2i:
+func find_best_move(
+	enemy: Unit,
+	target_cell: Vector2i,
+	movement_result: MovementSearchResult
+) -> Vector2i:
 	var origin := enemy.cell
+	
+	if not enemy.is_active():
+		return origin
+	
+	if enemy.has_moved or enemy.has_acted:
+		return origin
 	
 	if not enemy.can_perform_movement():
 		return origin
 	
-	var min_range := enemy.get_min_attack_range()
-	var max_range := enemy.get_max_attack_range()
-	var distance := grid_distance(origin, target_cell)
-	var best_gap := absi(distance - clampi(distance, min_range, max_range))
-	var best_cell := origin
-	
-	if best_gap == 0:
+	if movement_result == null:
 		return origin
 	
-	for x in range(MAP_WIDTH):
-		for y in range(MAP_HEIGHT):
-			var candidate_cell := Vector2i(x, y)
-			
-			if is_cell_occupied(candidate_cell) or grid_distance(origin, candidate_cell) > enemy.get_movement_range():
-				continue
-			
-			var candidate_distance := grid_distance(candidate_cell, target_cell)
-			var candidate_gap := absi(candidate_distance - clampi(candidate_distance, min_range, max_range))
-			
-			if candidate_gap < best_gap:
-				best_gap = candidate_gap
-				best_cell = candidate_cell
+	var min_range := enemy.get_min_attack_range()
+	var max_range := enemy.get_max_attack_range()
+	
+	var distance := grid_distance(
+		origin,
+		target_cell
+	)
+	
+	var best_gap := absi(
+		distance - clampi(distance, min_range, max_range)
+	)
+	
+	var best_cell := origin
+	var best_cost: int = 0
+	
+	# Já está ao alcance do alvo
+	if best_gap == 0:
+		return origin
+		
+	for candidate_cell in movement_result.destinations:
+		var candidate_distance := grid_distance(
+			candidate_cell,
+			target_cell
+		)
+		
+		var candidate_gap := absi(
+			candidate_distance - clampi(
+				candidate_distance,
+				min_range,
+				max_range
+			)
+		)
+		
+		var candidate_cost := movement_result.get_cost(
+			candidate_cell
+		)
+		
+		if (
+			candidate_gap < best_gap
+			or (
+				candidate_gap == best_gap
+				and candidate_cost < best_cost
+			)
+		):
+			best_gap = candidate_gap
+			best_cell = candidate_cell
+			best_cost = candidate_cost
 	
 	return best_cell
 	

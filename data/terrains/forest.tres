@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="TerrainType" format=3 uid="uid://c54n0cfuetw47"]
+
+[ext_resource type="Script" uid="uid://yvbe84qj5w4s" path="res://scripts/resources/terrainType.gd" id="1_6vybn"]
+
+[resource]
+script = ExtResource("1_6vybn")
+id = "forest"
+terrain_name = "Forest"
+description = "Floresta"
+movement_cost = 2
+map_color = Color(0.24313726, 0.4392157, 0.2627451, 1)
+metadata/_custom_type_script = "uid://yvbe84qj5w4s"

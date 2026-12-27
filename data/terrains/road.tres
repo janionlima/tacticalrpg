@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="TerrainType" format=3 uid="uid://bgkbvwqteylmd"]
+
+[ext_resource type="Script" uid="uid://yvbe84qj5w4s" path="res://scripts/resources/terrainType.gd" id="1_lp0vi"]
+
+[resource]
+script = ExtResource("1_lp0vi")
+id = "road"
+terrain_name = "Road"
+description = "Estrada de terra"
+map_color = Color(0.70980394, 0.60784316, 0.4509804, 1)
+metadata/_custom_type_script = "uid://yvbe84qj5w4s"

@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="TerrainType" format=3 uid="uid://boi4rqifn4kqv"]
+
+[ext_resource type="Script" uid="uid://yvbe84qj5w4s" path="res://scripts/resources/terrainType.gd" id="1_4frec"]
+
+[resource]
+script = ExtResource("1_4frec")
+id = "plain"
+terrain_name = "Plain"
+description = "Planícies Verdes"
+metadata/_custom_type_script = "uid://yvbe84qj5w4s"

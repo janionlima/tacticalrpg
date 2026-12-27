@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="TerrainType" format=3 uid="uid://clgm0flttoom5"]
+
+[ext_resource type="Script" uid="uid://yvbe84qj5w4s" path="res://scripts/resources/terrainType.gd" id="1_j3iey"]
+
+[resource]
+script = ExtResource("1_j3iey")
+id = "wall"
+terrain_name = "Wall"
+description = "Parede"
+is_passable = false
+map_color = Color(0.39215687, 0.4117647, 0.4392157, 1)
+metadata/_custom_type_script = "uid://yvbe84qj5w4s"
