@@ -17,8 +17,13 @@ enum ItemUseResult {
 	OUT_OF_RANGE,
 	NO_EFFECT,
 	STATUS_RESTRICTED,
-	TARGET_CELL_OCCUPIED
+	TARGET_CELL_OCCUPIED,
+	INVALID_TARGET_CELL,
+	ELEVATION_BLOCKED
 }
+
+const MAX_ITEM_CONTACT_RANGE: int = 1
+const MAX_ITEM_ELEVATION_DIFFERENCE: int = 1
 
 static func validate_item_use(
 	unit: Unit,
@@ -66,7 +71,8 @@ static func can_use_item(
 static func validate_item_target(
 	user: Unit,
 	target: Unit,
-	item: Consumable
+	item: Consumable,
+	battle_grid: BattleGrid
 ) -> ItemUseResult:
 	
 	if user == null:
@@ -99,21 +105,19 @@ static func validate_item_target(
 	elif not target.is_active():
 		return ItemUseResult.TARGET_INACTIVE
 		
-	var distance: int = GridGeometry.manhattan_distance(
+	return validate_item_geometry(
+		item,
 		user.cell,
-		target.cell
+		target.cell,
+		battle_grid
 	)
-	
-	if distance < item.min_range or distance > item.max_range:
-		return ItemUseResult.OUT_OF_RANGE
-		
-	return ItemUseResult.SUCCESS
 
 static func validate_item_execution(
 	user: Unit,
 	item_id: String,
 	target: Unit,
 	supplies: Inventory,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit] = []
 ) -> ItemUseResult:
 	
@@ -129,7 +133,7 @@ static func validate_item_execution(
 	) as Consumable
 	
 	validation = validate_item_target(
-		user, target, item
+		user, target, item, battle_grid
 	)
 	
 	if validation != ItemUseResult.SUCCESS:
@@ -151,6 +155,7 @@ static func validate_item_execution(
 	user, item, target
 	)
 	context.battle_units.assign(battle_units)
+	context.battle_grid = battle_grid
 	
 	if not EffectSystem.has_potential_effect(
 		context, item.effects
@@ -159,16 +164,60 @@ static func validate_item_execution(
 		
 	return ItemUseResult.SUCCESS
 
+static func validate_item_geometry(
+	item: Consumable,
+	origin: Vector2i,
+	destination: Vector2i,
+	battle_grid: BattleGrid
+) -> ItemUseResult:
+	if item == null:
+		return ItemUseResult.ITEM_NOT_FOUND
+		
+	if battle_grid == null:
+		return ItemUseResult.INVALID_TARGET_CELL
+		
+	if (
+		not battle_grid.is_inside(origin)
+		or not battle_grid.is_inside(destination)
+	):
+		return ItemUseResult.INVALID_TARGET_CELL
+		
+	var distance := GridGeometry.manhattan_distance(
+		origin,
+		destination
+	)
+	
+	var max_range := mini(
+		item.max_range,
+		MAX_ITEM_CONTACT_RANGE
+	)
+	
+	if distance < item.min_range or distance > max_range:
+		return ItemUseResult.OUT_OF_RANGE
+		
+	var origin_cell := battle_grid.get_cell(origin)
+	var target_cell := battle_grid.get_cell(destination)
+	
+	var elevation_difference := absi(
+		origin_cell.elevation - target_cell.elevation
+	)
+	
+	if elevation_difference > MAX_ITEM_ELEVATION_DIFFERENCE:
+		return ItemUseResult.ELEVATION_BLOCKED
+		
+	return ItemUseResult.SUCCESS
+
 static func execute_item(
 	user: Unit,
 	item_id: String,
 	target: Unit,
 	supplies: Inventory,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit] = []
 ) -> ItemExecutionResult:
 	
 	var validation = validate_item_execution(
-		user, item_id, target, supplies, battle_units
+		user, item_id, target, supplies, battle_grid, battle_units
 	)
 	
 	if validation != ItemUseResult.SUCCESS:
@@ -182,13 +231,17 @@ static func execute_item(
 		user, item, target
 	)
 	context.battle_units.assign(battle_units)
+	context.battle_grid = battle_grid
 	
 	# Reserva o item nos suprimentos.
 	if not supplies.remove_item(item_id, 1):
 		return ItemExecutionResult.new(
 			ItemUseResult.OUT_OF_STOCK
 		)
-		
+	
+	var previous_facing = user.facing
+	user.face_cell(target.cell)
+	
 	var result = ItemExecutionResult.new(
 		ItemUseResult.SUCCESS
 	)
@@ -203,6 +256,8 @@ static func execute_item(
 	
 	# Devolve o item caso nenhum efeito tenha sucesso.
 	if not result.has_successful_effect():
+		
+		user.facing = previous_facing
 		
 		if supplies.add_item(item_id, 1):
 			result.items_spent = 0

@@ -22,4 +22,5 @@ target_type = 0
 min_range = 0
 max_range = 0
 effects = Array[ExtResource("1_y40k7")]([SubResource("Resource_3w6od")])
+requires_line_of_sight = false
 metadata/_custom_type_script = "uid://8edi2y7gttqi"

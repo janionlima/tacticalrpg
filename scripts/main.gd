@@ -15,6 +15,20 @@ const UI_SCREEN_MARGIN: float = 8.0
 const UI_PANEL_GAP: float = 12.0
 const ACTION_PANELL_OFFSET := Vector2(44, -50)
 
+#constantes de assets
+const UNIT_SPRITE_SIZE := Vector2(32, 48)
+const UNIT_SPRITE_ORIGIN := Vector2(16, 42)
+const UNIT_DOWN_FRAME: int = 4
+
+const UNIT_SPRITES: Dictionary = {
+	"hero": preload("res://assets/sprites/units/aldric_idle.png"),
+	"elara": preload("res://assets/sprites/units/elara_idle.png"),
+	"ziro": preload("res://assets/sprites/units/ziro_idle.png"),
+	"enemy_01": preload("res://assets/sprites/units/goblin_idle.png"),
+	"enemy_02": preload("res://assets/sprites/units/goblin_idle.png"),
+	"enemy_03": preload("res://assets/sprites/units/goblin_idle.png")
+}
+
 enum Team {
 	ALLIES,
 	ENEMIES,
@@ -26,7 +40,8 @@ enum ActionMode{
 	MOVE,
 	ATTACK,
 	SKILL,
-	ITEM
+	ITEM,
+	FACING
 }
 
 enum AttackResult {
@@ -44,6 +59,7 @@ var current_turn_team:Team = Team.ALLIES
 var current_action_mode:ActionMode = ActionMode.NONE
 var selected_skill_id: String = ""
 var selected_item_id: String = ""
+var pending_facing_skill_target: SkillTarget = null
 
 var hovered_cell = Vector2i(-1,-1)
 var selected_cell = Vector2i(-1,-1)
@@ -124,6 +140,8 @@ var battle_ended:bool = false
 var party_inventory: Inventory = Inventory.new()
 var battle_supplies: Inventory = Inventory.new(8, true)
 
+@export var show_facing_debug: bool = false
+
 #UI do UnitInfoPanel
 @onready var unit_info_panel: PanelContainer = $CanvasLayer/UnitInfoPanel
 @onready var name_label: Label = $CanvasLayer/UnitInfoPanel/InfoMargin/InfoVBox/NameLabel
@@ -171,6 +189,9 @@ var battle_supplies: Inventory = Inventory.new(8, true)
 @onready var battle_result_panel: BattleResultPanel = $CanvasLayer/BattleResultPanel
 @export_file("*.tscn") var main_menu_scene_path: String = ""
 
+#UI do FacingPanel
+@onready var facing_panel: FacingPanel = $CanvasLayer/FacingPanel
+
 func _draw() -> void:
 	if battle_grid == null:
 		return
@@ -190,12 +211,17 @@ func _draw() -> void:
 	if current_action_mode == ActionMode.ITEM:
 		draw_item_range()
 	
-	draw_hovered_tile()
+	if current_action_mode != ActionMode.FACING:
+		draw_hovered_tile()
+		
 	draw_battlefield()
 
 func _ready() -> void:
 	#inicialização do mapa
 	initialize_battle_grid()
+	
+	#Configuração para Pixel Art
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	
 	#Conexões de componentes visuais
 	action_panel.resized.connect(update_action_panel_position)
@@ -215,6 +241,9 @@ func _ready() -> void:
 	
 	battle_result_panel.retry_requested.connect(_on_battle_retry_requested)
 	battle_result_panel.main_menu_requested.connect(_on_main_menu_requested)
+	
+	facing_panel.direction_selected.connect(_on_facing_selected)
+	facing_panel.selection_cancelled.connect(clear_action_selection)
 	
 	set_battle_log_visible(false)
 	
@@ -246,12 +275,18 @@ func _ready() -> void:
 	units[2].learned_skills.append("sleep")
 	units[3].learned_skills.append("poison_arrow")
 	
-	var stun = StatusDatabase.get_status("stun")
-	var root = StatusDatabase.get_status("root")
-	StatusSystem.apply_status(units[5], stun, units[3])
-	StatusSystem.apply_status(units[4], root, units[3])
+	
+	test_action_facing()
+	
+	battle_grid.set_elevation(Vector2i(5,3), 2)
+	battle_grid.set_elevation(Vector2i(5,5), 1)
 	
 	
+	for unit in units:
+		if unit.team == Team.ALLIES:
+			unit.facing = FacingSystem.Direction.EAST
+		elif unit.team == Team.ENEMIES:
+			unit.facing = FacingSystem.Direction.WEST
 	
 	start_turn(Team.ALLIES)
 
@@ -259,10 +294,15 @@ func _input(event: InputEvent) -> void:
 	if battle_ended:
 		return
 	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_RIGHT \
-			and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:			
+			print(
+				"Clique direito detectado | Modo: ", 
+				ActionMode.keys()[current_action_mode]
+			)
+			
 			if (
-				skill_panel.visible
+				facing_panel.visible
+				or skill_panel.visible
 				or item_panel.visible
 				or current_action_mode != ActionMode.NONE
 			):
@@ -282,22 +322,13 @@ func _on_attack_button_pressed() -> void:
 
 func _on_wait_button_pressed() -> void:
 	if not can_selected_unit_act():
-		log_battle("Esta unidade não pode realizar ações")		
+		log_battle(
+			"Esta unidade não pode realizar ações"
+		)
 		return
-	
-	var unit = units[selected_unit_index]
-	unit.has_moved = true
-	unit.has_acted = true
-	
-	log_battle(unit.unit_name + " encerrou suas ações.")	
+		
 	clear_action_selection()
-	
-	selected_unit_index = -1
-	selected_cell = Vector2i(-1,-1)
-	
-	update_unit_info()
-	update_action_panel()
-	queue_redraw()
+	begin_facing_selection()
 
 func _on_skill_button_pressed() -> void:
 	if not can_selected_unit_act():
@@ -428,6 +459,43 @@ func _on_item_selected(item_id: String) -> void:
 
 func _on_item_selection_cancelled() -> void:
 	clear_action_selection()
+
+func _on_facing_selected(
+	direction: FacingSystem.Direction
+) -> void:
+	if current_action_mode != ActionMode.FACING:
+		return
+		
+	if not can_selected_unit_act():
+		clear_action_selection()
+		return
+		
+	var unit := units[selected_unit_index]
+	var previous_facing := unit.facing
+	unit.facing = direction
+	
+	# Ação Aguardar
+	if pending_facing_skill_target == null:
+		print(
+			unit.unit_name,
+			" escolheu a orientação ",
+			FacingSystem.Direction.keys()[unit.facing]
+		)
+		finish_wait_action(unit)
+		return
+		
+	# Habilidade autocentrada
+	var target := pending_facing_skill_target
+	if not execute_selected_skill(target):
+		# A habilidade não foi executada.
+		unit.facing = previous_facing
+		clear_action_selection()
+		return
+	print(
+		unit.unit_name,
+		" escolheu a orientação ",
+		FacingSystem.Direction.keys()[unit.facing]
+	)
 
 func initialize_battle_grid() -> void:
 	battle_grid = BattleGrid.new(
@@ -754,7 +822,50 @@ func draw_battlefield() -> void:
 		# Unidades e indicadores
 		draw_units_on_cell(coordinates)
 
-func draw_unit(cell: Vector2i):
+func draw_unit(unit: Unit, is_down: bool = false) -> void:
+	var center = grid_to_screen(unit.cell)
+	var sprite_sheet = (UNIT_SPRITES.get(unit.id) as Texture2D)
+	
+	
+	var frame_index = int(unit.facing)
+	
+	if is_down:
+		frame_index = UNIT_DOWN_FRAME
+	
+	# Representação alternativa para unidades sem sprite.
+	if sprite_sheet == null:
+		if is_down:
+			draw_incapacitated_unit(unit.cell)
+		else:
+			draw_placeholder_unit(unit.cell)
+		return
+	
+	# Sombra
+	draw_circle(
+		center + Vector2(0, 4),
+		8.0,
+		Color(0.1, 0.15, 0.1, 0.35)
+	)
+	# Região de origem dentro do spritesheet.
+	var source_rect := Rect2(
+		Vector2(
+			frame_index * UNIT_SPRITE_SIZE.x,
+			0
+		),
+		UNIT_SPRITE_SIZE
+	)
+	# Região de destino no campo de batalha.
+	var destination_rect := Rect2(
+		center - UNIT_SPRITE_ORIGIN + Vector2(0, 2),
+		UNIT_SPRITE_SIZE
+	)
+	draw_texture_rect_region(
+		sprite_sheet,
+		destination_rect,
+		source_rect
+	)
+
+func draw_placeholder_unit(cell: Vector2i):
 	var center = grid_to_screen(cell)
 	
 	#sombra da unidade
@@ -819,7 +930,7 @@ func draw_units_on_cell(cell: Vector2i) -> void:
 			continue
 			
 		if is_incapacitated(i) or not is_alive(i):
-			draw_incapacitated_unit(cell)
+			draw_unit(units[i], true)
 		
 	# Unidades ativas
 	for i in range(units.size()):
@@ -829,12 +940,57 @@ func draw_units_on_cell(cell: Vector2i) -> void:
 		if not is_unit_active(i):
 			continue
 		
-		draw_unit(cell)
-		
+		#Indicador de seleção abaixo do sprite
 		if i == selected_unit_index:
 			draw_selected_unit(cell)
 		
+		draw_unit(units[i])
+		if show_facing_debug:
+			draw_unit_facing(units[i])
+		
 		draw_unit_statuses(units[i])
+
+func draw_unit_facing(unit: Unit) -> void:
+	if unit == null or not unit.is_active():
+		return
+		
+	var center := grid_to_screen(unit.cell)
+	
+	var direction := FacingSystem.get_direction_vector(
+		unit.facing
+	)
+	
+	var screen_direction := Vector2(
+		(direction.x - direction.y) * TILE_WIDTH / 2.0,
+		(direction.x + direction.y) * TILE_HEIGHT / 2.0
+	).normalized()
+	
+	var start := center + Vector2(0, 3)
+	var end := start + screen_direction * 19.0
+	
+	var perpendicular := Vector2(
+		-screen_direction.y,
+		screen_direction.x
+	)
+	
+	var arrow_base := end - screen_direction * 6.0
+	
+	draw_line(
+		start,
+		end,
+		Color("#ffe789"),
+		2.0,
+		true
+	)
+	
+	draw_colored_polygon(
+		PackedVector2Array([
+			end,
+			arrow_base + perpendicular * 3.0,
+			arrow_base - perpendicular * 3.0
+		]),
+		Color("#ffe789")
+	)
 
 func get_unit_index_at_cell(cell: Vector2i) -> int:
 	var fallback_index: int = -1
@@ -1029,6 +1185,50 @@ func get_status_color(status: StatusEffect) -> Color:
 		_:
 			return Color.LIGHT_GRAY
 
+func begin_facing_selection(
+	target: SkillTarget = null
+) -> void:
+	if not can_selected_unit_act():
+		return
+	
+	pending_facing_skill_target = target
+	
+	current_action_mode = ActionMode.FACING
+	
+	skill_panel.hide()
+	item_panel.hide()
+	
+	facing_panel.show()
+	
+	update_action_panel()
+	update_facing_panel_position()
+	queue_redraw()
+
+func update_facing_panel_position() -> void:
+	if not facing_panel.visible:
+		return
+		
+	if not can_selected_unit_act():
+		return
+		
+	var unit := units[selected_unit_index]
+	
+	var unit_screen_position := (
+		get_global_transform_with_canvas()
+		* grid_to_screen(unit.cell)
+	)
+	
+	var desired_position := (
+		unit_screen_position
+		- FacingPanel.UNIT_OFFSET
+	)
+	
+	facing_panel.global_position = clamp_panel_position(
+		desired_position,
+		facing_panel.size,
+		get_available_menu_rect()
+	)
+
 func _process(_delta: float) -> void:
 	var mouse_pos = get_local_mouse_position()
 	var cell = screen_to_grid(mouse_pos)
@@ -1110,8 +1310,7 @@ func draw_skill_range() -> void:
 	if skill == null:
 		return
 	
-	var positional_skill = is_cell_target_skill(skill)
-	var grid_size = Vector2i(MAP_WIDTH, MAP_HEIGHT)	
+	var positional_skill = is_cell_target_skill(skill)	
 	var range_cells = get_skill_range_cells(unit, skill)
 	
 	for cell in range_cells:
@@ -1120,7 +1319,7 @@ func draw_skill_range() -> void:
 				unit,
 				SkillTarget.from_cell(cell),
 				skill,
-				grid_size,
+				battle_grid,
 				units
 			)
 			
@@ -1160,7 +1359,7 @@ func draw_skill_area_preview(
 		caster,
 		target,
 		skill,
-		grid_size,
+		battle_grid,
 		units
 	)
 	
@@ -1203,13 +1402,26 @@ func get_skill_range_cells(
 ) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	
-	for x in range(MAP_WIDTH):
-		for y in range(MAP_HEIGHT):
-			var cell = Vector2i(x,y)
-			var distance = grid_distance(unit.cell, cell)
-			if SkillSystem.is_skill_range_valid(unit, skill, distance):
+	if battle_grid == null:
+		return cells
+		
+	for x in range(battle_grid.size.x):
+		for y in range(battle_grid.size.y):
+			var cell := Vector2i(x, y)
+			
+			var validation := (
+				SkillSystem.validate_skill_geometry(
+					unit,
+					skill,
+					unit.cell,
+					cell,
+					battle_grid
+				)
+			)
+			
+			if validation == SkillSystem.SkillUseResult.SUCCESS:
 				cells.append(cell)
-	
+				
 	return cells
 
 func get_skill_target_at_cell(
@@ -1237,6 +1449,7 @@ func get_valid_skill_target_indices(
 			caster,
 			target,
 			skill,
+			battle_grid,
 			units
 		)
 		
@@ -1279,8 +1492,33 @@ func get_skill_use_error_message(
 			return "Esta unidade não pode executar ações!"
 		SkillSystem.SkillUseResult.STATUS_RESTRICTED:
 			return "Esta habilidade está impedida por um efeito de status!"
+		SkillSystem.SkillUseResult.LINE_OF_SIGHT_BLOCKED:
+			return "A linha de visão da habilidade está obstruída!"
+		SkillSystem.SkillUseResult.TRAJECTORY_BLOCKED:
+			return "A trajetória da habilidade está obstruída!"
+		SkillSystem.SkillUseResult.INVALID_TRAJECTORY:
+			return "Trajetória incompatível com a habilidade!"
+		SkillSystem.SkillUseResult.ELEVATION_BLOCKED:
+			return "A diferença de altura impede a habilidade!"
 		_:
 			return "Não foi possível utilizar a habilidade!"
+
+func get_attack_geometry_error_message(
+	result: CombatGeometry.AttackValidation
+) -> String:
+	match result:
+		CombatGeometry.AttackValidation.OUT_OF_RANGE:
+			return "Alvo fora do alcance do ataque!"
+		CombatGeometry.AttackValidation.LINE_OF_SIGHT_BLOCKED:
+			return "A linha de visão está obstruída!"
+		CombatGeometry.AttackValidation.TRAJECTORY_BLOCKED:
+			return "A trajetória do ataque está obstruída!"
+		CombatGeometry.AttackValidation.INVALID_CELL:
+			return "Célula de ataque inválida!"
+		CombatGeometry.AttackValidation.ELEVATION_BLOCKED:
+			return "A diferença de altura impede o ataque!"
+		_:
+			return "Não foi possível realizar o ataque!"
 
 func get_item_range_cells(
 	unit: Unit,
@@ -1288,14 +1526,21 @@ func get_item_range_cells(
 ) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	
-	for x in range(MAP_WIDTH):
-		for y in range(MAP_HEIGHT):
-			var cell = Vector2i(x, y)
-			var distance = grid_distance(unit.cell, cell)
-			if (
-				distance >= item.min_range
-				and distance <= item.max_range
-			):
+	if unit == null or battle_grid == null:
+		return cells
+		
+	for x in range(battle_grid.size.x):
+		for y in range(battle_grid.size.y):
+			var cell := Vector2i(x, y)
+			
+			var validation := ItemSystem.validate_item_geometry(
+				item,
+				unit.cell,
+				cell,
+				battle_grid
+			)
+			
+			if validation == ItemSystem.ItemUseResult.SUCCESS:
 				cells.append(cell)
 				
 	return cells
@@ -1312,6 +1557,7 @@ func get_valid_item_target_indices(
 			item_id,
 			target,
 			battle_supplies,
+			battle_grid,
 			units
 		)
 		
@@ -1379,6 +1625,10 @@ func get_item_use_error_message(
 			return "A célula precisa estar livre para a ressurreição!"
 		ItemSystem.ItemUseResult.UNIT_INACTIVE:
 			return "Esta unidade não pode executar ações!"
+		ItemSystem.ItemUseResult.ELEVATION_BLOCKED:
+			return "A diferença de altura impede a utilização do item!"
+		ItemSystem.ItemUseResult.INVALID_TARGET_CELL:
+			return "Célula de utilização inválida!"
 		_:
 			return "Não foi possível utilizar o item!"
 
@@ -1468,7 +1718,7 @@ func draw_unit_statuses(unit: Unit) -> void:
 	for i in range(colors.size()):
 		var position = center + Vector2(
 			i * spacing - total_width / 2.0,
-			-30.0
+			-43.0
 		)
 		
 		draw_circle(
@@ -1501,6 +1751,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			clear_action_selection()
 			get_viewport().set_input_as_handled()
 			return
+		
+		if current_action_mode == ActionMode.FACING:
+			clear_action_selection()
+			get_viewport().set_input_as_handled()
+			return
+	
+	if current_action_mode == ActionMode.FACING:
+		return
 	
 	if skill_panel.visible or item_panel.visible:
 		return
@@ -1553,12 +1811,24 @@ func _unhandled_input(event: InputEvent) -> void:
 							log_battle("Esta unidade não pode ser atacada!", Color.YELLOW)
 						elif not attacker.can_perform_basic_attack():
 							log_battle("Esta unidade está impedida de atacar!", Color.YELLOW, true)
-						elif not can_attack(attacker, target):
-							log_battle("Alvo fora do alcance do ataque!", Color.YELLOW)						
 						else:
-							attack(selected_unit_index, clicked_unit_index)
-							attacker.has_acted = true
-							current_action_mode = ActionMode.NONE				
+							var validation = CombatGeometry.validate_basic_attack_geometry(
+								attacker,
+								attacker.cell,
+								target.cell,
+								battle_grid
+							)
+							
+							if validation != CombatGeometry.AttackValidation.SUCCESS:
+								log_battle(
+									get_attack_geometry_error_message(validation),
+									Color.YELLOW,
+									true
+								)
+							else:
+								attack(selected_unit_index, clicked_unit_index)
+								attacker.has_acted = true
+								current_action_mode = ActionMode.NONE				
 				#MODO NORMAL: seleção e movimentação
 				else:
 					if clicked_unit_index != -1:
@@ -1628,6 +1898,7 @@ func handle_move_selection(cell: Vector2i) -> void:
 	var movement_cost := movement_search_result.get_cost(cell)
 	
 	#Executando a movimentação
+	unit.face_movement_path(path)
 	unit.cell = cell
 	unit.has_moved = true
 	selected_cell = cell
@@ -1635,6 +1906,7 @@ func handle_move_selection(cell: Vector2i) -> void:
 	
 	print("Custo de movimento: ", movement_cost)
 	print("Caminho: ", path)
+	print("Orientação: ", FacingSystem.Direction.keys()[unit.facing])
 	
 	clear_action_selection()
 	update_unit_info()
@@ -1661,26 +1933,66 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 		var target_index = get_skill_target_at_cell(caster, skill, cell)
 		
 		if target_index == -1:
+			target_index = get_unit_index_at_cell(cell)
+		
+		if target_index == -1:
 			log_battle("Selecione um alvo válido para a habilidade!", Color.YELLOW, true)
 			return
 		
 		target = SkillTarget.from_unit(units[target_index])
 	
-	var result = SkillSystem.execute_skill_target(
+	if requires_manual_skill_facing(skill):
+		var validation := SkillSystem.validate_skill_use(
+			caster,
+			selected_skill_id
+		)
+		
+		if validation == SkillSystem.SkillUseResult.SUCCESS:
+			validation = SkillSystem.validate_skill_target(
+				caster,
+				target,
+				skill,
+				battle_grid,
+				units
+			)
+			
+		if validation != SkillSystem.SkillUseResult.SUCCESS:
+			log_battle(
+				get_skill_use_error_message(validation),
+				Color.YELLOW,
+				true
+			)
+			return
+			
+		begin_facing_selection(target)
+		return
+	execute_selected_skill(target)
+
+func execute_selected_skill(
+	target: SkillTarget
+) -> bool:
+	if not can_selected_unit_act():
+		return false
+		
+	var caster := units[selected_unit_index]
+	
+	var result := SkillSystem.execute_skill_target(
 		caster,
 		selected_skill_id,
 		target,
-		Vector2i(MAP_WIDTH, MAP_HEIGHT),
+		battle_grid,
 		units
 	)
 	
 	if not result.was_executed():
 		log_battle(
-			get_skill_use_error_message(result.validation_result),
+			get_skill_use_error_message(
+				result.validation_result
+			),
 			Color.YELLOW,
 			true
 		)
-		return
+		return false
 	
 	print_skill_execution_result(result)
 	award_skill_experience(caster, result)
@@ -1690,6 +2002,8 @@ func handle_skill_target_selection(cell: Vector2i) -> void:
 	check_game_over()
 	check_victory()
 	queue_redraw()
+
+	return true
 
 func handle_item_target_selection(cell: Vector2i) -> void:
 	if not can_selected_unit_act():
@@ -1727,6 +2041,7 @@ func handle_item_target_selection(cell: Vector2i) -> void:
 			selected_item_id,
 			target,
 			battle_supplies,
+			battle_grid,
 			units
 		)
 		
@@ -1736,6 +2051,7 @@ func handle_item_target_selection(cell: Vector2i) -> void:
 				selected_item_id,
 				target,
 				battle_supplies,
+				battle_grid,
 				units
 			)
 			
@@ -2052,6 +2368,12 @@ func update_action_panel() -> void:
 	
 	var selecting_target = is_target_selection_mode()
 	
+	new_turno_button.disabled = (
+		battle_ended
+		or current_turn_team != Team.ALLIES
+		or current_action_mode == ActionMode.FACING
+	)
+	
 	action_panel.visible = ( can_act and not selecting_target)
 	
 	move_button.disabled = not can_select_unit_move()
@@ -2063,6 +2385,10 @@ func update_action_panel() -> void:
 	if not can_act or selecting_target:
 		skill_panel.hide()
 		item_panel.hide()
+		
+		if current_action_mode == ActionMode.FACING:
+			update_facing_panel_position()
+			
 		return
 	
 	var unit = units[selected_unit_index]
@@ -2088,12 +2414,46 @@ func clear_action_selection() -> void:
 	selected_skill_id = ""
 	selected_item_id = ""
 	movement_search_result = null
+	pending_facing_skill_target = null
 	
 	skill_panel.hide()
 	item_panel.hide()
+	facing_panel.hide()
 	
 	update_action_panel()
 	queue_redraw()
+
+func finish_wait_action(
+	unit: Unit
+) -> void:
+	unit.has_moved = true
+	unit.has_acted = true
+	
+	log_battle(unit.unit_name+ " encerrou suas ações.")
+	
+	selected_unit_index = -1
+	selected_cell = Vector2i(-1, -1)
+	
+	clear_action_selection()
+	
+	update_unit_info()
+	update_action_panel()
+	queue_redraw()
+
+func requires_manual_skill_facing(
+	skill: Skill
+) -> bool:
+	if skill == null:
+		return false
+	
+	if skill.target_type == Skill.TargetType.SELF:
+		return true
+	
+	if skill.area != null:
+		if skill.area.origin == SkillArea.AreaOrigin.CASTER:
+			return true
+	
+	return false
 
 
 func is_cell_target_skill(skill: Skill) -> bool:
@@ -2157,6 +2517,10 @@ func draw_movement_path_preview() -> void:
 		)
 
 func update_hovered_unit_info() -> void:
+	if current_action_mode == ActionMode.FACING:
+		update_unit_info()
+		return
+	
 	var unit_index = get_unit_index_at_cell(hovered_cell)
 	update_unit_info(unit_index)
 
@@ -2306,6 +2670,7 @@ func run_enemy_turn() ->void:
 								destination
 							)
 							
+							enemy.face_movement_path(path)
 							enemy.cell = destination
 							enemy.has_moved = true
 							
@@ -2316,6 +2681,7 @@ func run_enemy_turn() ->void:
 							)
 							print("Custo de movimento: ", movement_cost)
 							print("Caminho: ", path)
+							print("Orientação: ", FacingSystem.Direction.keys()[enemy.facing])
 					
 				if not enemy.can_perform_basic_attack():
 					print(enemy.unit_name," está impedido de atacar!")
@@ -2325,7 +2691,20 @@ func run_enemy_turn() ->void:
 					if battle_ended:
 						return
 				else:
-					print(enemy.unit_name, " está fora do alcance do ataque!")
+					var validation := (
+						CombatGeometry.validate_basic_attack_geometry(
+							enemy,
+							enemy.cell,
+							target.cell,
+							battle_grid
+						)
+					)
+					
+					print(
+						enemy.unit_name,
+						": ",
+						get_attack_geometry_error_message(validation)
+					)
 			else:
 				print(enemy.unit_name, " não encontrou aliados!")	
 	
@@ -2368,9 +2747,49 @@ func find_best_move(
 	
 	if not enemy.can_perform_movement():
 		return origin
-	
+		
 	if movement_result == null:
 		return origin
+	
+	# Verifica se já existe uma posição válida de ataque.
+	if (
+		CombatGeometry.validate_basic_attack_geometry(
+			enemy,
+			origin,
+			target_cell,
+			battle_grid
+		)
+		== CombatGeometry.AttackValidation.SUCCESS
+	):
+		return origin
+	
+	# Procura uma posição alternativa de ataque.
+	var best_attack_cell := origin
+	var best_attack_cost: int = 2147483647
+	
+	for candidate_cell in movement_result.destinations:
+		var validation := (
+			CombatGeometry.validate_basic_attack_geometry(
+				enemy,
+				candidate_cell,
+				target_cell,
+				battle_grid
+			)
+		)
+		
+		if validation != CombatGeometry.AttackValidation.SUCCESS:
+			continue
+			
+		var candidate_cost := movement_result.get_cost(
+			candidate_cell
+		)
+		
+		if candidate_cost < best_attack_cost:
+			best_attack_cost = candidate_cost
+			best_attack_cell = candidate_cell
+		
+	if best_attack_cell != origin:
+		return best_attack_cell
 	
 	var min_range := enemy.get_min_attack_range()
 	var max_range := enemy.get_max_attack_range()
@@ -2421,7 +2840,7 @@ func find_best_move(
 			best_cost = candidate_cost
 	
 	return best_cell
-	
+
 func can_attack(attacker: Unit, target: Unit) -> bool:
 	if attacker == null or target == null:
 		return false
@@ -2432,9 +2851,16 @@ func can_attack(attacker: Unit, target: Unit) -> bool:
 	if not target.is_active():
 		return false
 	
-	var distance := grid_distance(attacker.cell, target.cell)
-	return attacker.is_Attack_range_valid(distance)
-	
+	return (
+		CombatGeometry.validate_basic_attack_geometry(
+			attacker,
+			attacker.cell,
+			target.cell,
+			battle_grid
+		)
+		== CombatGeometry.AttackValidation.SUCCESS
+	)
+
 func can_selected_unit_act() -> bool:
 	if battle_ended:
 		return false
@@ -2501,6 +2927,9 @@ func attack(attacker_index:int, target_index: int) -> void:
 	if not can_attack(attacker, target):
 		return
 	
+	#Orientação do atacante
+	attacker.face_cell(target.cell)
+	
 	#Ataque inicial		
 	var attacker_result: AttackResult = resolve_attack_damage(attacker_index, target_index)
 	var defender_result: AttackResult = AttackResult.MISSED
@@ -2511,7 +2940,7 @@ func attack(attacker_index:int, target_index: int) -> void:
 			counterattack_performed = true
 			message = target.unit_name + " realizou um contra-ataque!"
 			log_battle(message, Color.WHITE, true)
-			defender_result = resolve_attack_damage(target_index, attacker_index)
+			defender_result = resolve_counterattack_damage(target_index, attacker_index)			
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):
@@ -2523,7 +2952,7 @@ func attack(attacker_index:int, target_index: int) -> void:
 			log_battle(message, Color.WHITE, true)
 			attacker_result = merge_attack_results(
 				attacker_result,
-				resolve_attack_damage(attacker_index, target_index) 				
+				resolve_counterattack_damage(attacker_index, target_index) 				
 				)			
 		elif (
 			counterattack_performed 
@@ -2558,11 +2987,25 @@ func is_target_selection_mode() -> bool:
 		ActionMode.ATTACK,
 		ActionMode.SKILL,
 		ActionMode.MOVE,
-		ActionMode.ITEM
+		ActionMode.ITEM,
+		ActionMode.FACING
 	]
 
-func roll_to_hit(attacker: Unit, defender: Unit) -> bool:
-	var hit_chance = attacker.get_hit_chance(defender)
+func roll_to_hit(
+	attacker: Unit,
+	defender: Unit
+) -> bool:
+	var hit_chance = CombatGeometry.calculate_hit_chance(
+		attacker,
+		defender,
+		attacker.get_weapon_damage_type(),
+		battle_grid
+	)
+	print(
+		"[Precisão] ", attacker.unit_name,
+		" -> ", defender.unit_name,
+		": ",hit_chance, "%"
+	)
 	var roll = randi_range(1, 100)
 	
 	return roll <= hit_chance
@@ -2618,15 +3061,63 @@ func resolve_attack_damage(attacker_index: int, target_index: int) -> AttackResu
 		log_battle(message, Color.LIGHT_GRAY, true)
 	return result
 
+func resolve_counterattack_damage(
+	attacker_index: int,
+	target_index: int
+) -> AttackResult:
+	var attacker := units[attacker_index]
+	var target := units[target_index]
+	
+	# Preserva a orientação anterior.
+	var previous_facing := attacker.facing
+	
+	print(
+		"[Contra-ataque] Orientação original: ",
+		FacingSystem.Direction.keys()[previous_facing]
+	)
+	
+	# Direciona-se temporariamente ao adversário.
+	attacker.face_cell(target.cell)
+	
+	print(
+		"[Contra-ataque] Orientação temporária: ",
+		FacingSystem.Direction.keys()[attacker.facing]
+	)
+	
+	# Resolve o contra-ataque.
+	var result := resolve_attack_damage(
+		attacker_index,
+		target_index
+	)
+	
+	# Restaura a orientação anterior.
+	attacker.facing = previous_facing
+	
+	print(
+		"[Contra-ataque] Orientação restaurada: ",
+		FacingSystem.Direction.keys()[attacker.facing]
+	)
+	
+	return result
+
 func get_attack_range_cells(unit: Unit) -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
 	
-	for x in range(MAP_WIDTH):
-		for y in range(MAP_HEIGHT):
+	if unit == null or battle_grid == null:
+		return cells
+	
+	for x in range(battle_grid.size.x):
+		for y in range(battle_grid.size.y):
 			var cell = Vector2i(x,y)
-			var distance = grid_distance(unit.cell, cell)
 			
-			if unit.is_Attack_range_valid(distance):
+			var validation = CombatGeometry.validate_basic_attack_geometry(
+				unit,
+				unit.cell,
+				cell,
+				battle_grid
+			)
+			
+			if validation == CombatGeometry.AttackValidation.SUCCESS:
 				cells.append(cell)
 	
 	return cells
@@ -2773,3 +3264,1286 @@ func check_victory()-> void:
 		update_unit_info()
 		update_action_panel()
 		queue_redraw()
+
+func test_visibility_system() -> void:
+
+	var plain := TerrainDatabase.get_terrain("plain")
+	var wall := TerrainDatabase.get_terrain("wall")
+	var deep_water := TerrainDatabase.get_terrain("deep_water")
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 3),
+		plain
+	)
+
+	var origin := Vector2i(0, 1)
+	var target := Vector2i(4, 1)
+	var obstacle := Vector2i(2, 1)
+
+	print("--- Visibilidade em terreno plano ---")
+
+	print("Linha de visão: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	print("Trajetória direta: ",
+		VisibilitySystem.has_direct_trajectory(
+			origin, target, test_grid
+		))
+
+	print("--- Terrenos intransitáveis ---")
+
+	test_grid.set_terrain(obstacle, deep_water)
+
+	print("Visão sobre água profunda: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	test_grid.set_terrain(obstacle, wall)
+
+	print("Parede sem elevação: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	test_grid.set_elevation(obstacle, 2)
+
+	print("Parede elevada: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	print("--- Colina transitável ---")
+
+	test_grid.set_terrain(obstacle, plain)
+
+	print("Colina elevada: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	print("--- Destinatário elevado ---")
+
+	test_grid.set_elevation(target, 3)
+
+	print("Visão sobre o obstáculo: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, target, test_grid
+		))
+
+	print("Trajetória direta desobstruída: ",
+		VisibilitySystem.has_direct_trajectory(
+			origin, target, test_grid
+		))
+
+	print("--- Ataque contra elevação adjacente ---")
+
+	var adjacent_target := Vector2i(1, 1)
+
+	test_grid.set_elevation(adjacent_target, 2)
+
+	print("Destinatário elevado visível: ",
+		VisibilitySystem.has_line_of_sight(
+			origin, adjacent_target, test_grid
+		))
+
+	print("Trajetória direta desobstruída: ",
+		VisibilitySystem.has_direct_trajectory(
+			origin, adjacent_target, test_grid
+		))
+
+	print("--- Trajetória diagonal ---")
+
+	var corner_grid := BattleGrid.new(
+		Vector2i(3, 3),
+		plain
+	)
+
+	corner_grid.set_elevation(Vector2i(1, 0), 1)
+
+	print("Trajetória tocando um obstáculo: ",
+		VisibilitySystem.has_line_of_sight(
+			Vector2i(0, 0),
+			Vector2i(2, 2),
+			corner_grid
+		))
+
+	print("--- Coordenadas inválidas ---")
+
+	print("Destino fora do mapa: ",
+		VisibilitySystem.has_line_of_sight(
+			origin,
+			Vector2i(10, 10),
+			test_grid
+		))
+
+func test_attack_trajectory() -> void:
+
+	var plain := TerrainDatabase.get_terrain("plain")
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 1),
+		plain
+	)
+
+	var origin := Vector2i(0, 0)
+	var target := Vector2i(4, 0)
+	var obstacle := Vector2i(2, 0)
+
+	print("--- Trajetória desobstruída ---")
+
+	print(
+		"Direct: ",
+		VisibilitySystem.PathValidation.keys()[
+			VisibilitySystem.validate_attack_path(
+				origin,
+				target,
+				test_grid,
+				VisibilitySystem.TrajectoryType.DIRECT,
+				true
+			)
+		]
+	)
+
+	test_grid.set_elevation(obstacle, 2)
+
+	print("--- Destinatário oculto ---")
+
+	for trajectory in [
+		VisibilitySystem.TrajectoryType.DIRECT,
+		VisibilitySystem.TrajectoryType.ARC,
+		VisibilitySystem.TrajectoryType.NONE
+	]:
+
+		var validation := VisibilitySystem.validate_attack_path(
+			origin,
+			target,
+			test_grid,
+			trajectory,
+			true
+		)
+
+		print(
+			VisibilitySystem.TrajectoryType.keys()[trajectory],
+			": ",
+			VisibilitySystem.PathValidation.keys()[validation]
+		)
+
+	print("--- Ataques sem exigência de visão ---")
+
+	for trajectory in [
+		VisibilitySystem.TrajectoryType.DIRECT,
+		VisibilitySystem.TrajectoryType.ARC,
+		VisibilitySystem.TrajectoryType.NONE
+	]:
+
+		var validation := VisibilitySystem.validate_attack_path(
+			origin,
+			target,
+			test_grid,
+			trajectory,
+			false
+		)
+
+		print(
+			VisibilitySystem.TrajectoryType.keys()[trajectory],
+			": ",
+			VisibilitySystem.PathValidation.keys()[validation]
+		)
+
+	print("--- Destinatário elevado e visível ---")
+
+	test_grid.set_elevation(target, 3)
+
+	for trajectory in [
+		VisibilitySystem.TrajectoryType.DIRECT,
+		VisibilitySystem.TrajectoryType.ARC,
+		VisibilitySystem.TrajectoryType.NONE
+	]:
+
+		var validation := VisibilitySystem.validate_attack_path(
+			origin,
+			target,
+			test_grid,
+			trajectory,
+			true
+		)
+
+		print(
+			VisibilitySystem.TrajectoryType.keys()[trajectory],
+			": ",
+			VisibilitySystem.PathValidation.keys()[validation]
+		)
+
+func test_combat_geometry() -> void:
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var origin := Vector2i(0, 0)
+	var destination := Vector2i(2, 0)
+	var obstacle := Vector2i(1, 0)
+
+	var attacker := Unit.new(
+		"test_attacker",
+		"Executor",
+		Team.ALLIES,
+		origin
+	)
+
+	var target := Unit.new(
+		"test_target",
+		"Destinatário",
+		Team.ENEMIES,
+		destination
+	)
+
+	var original_grid := battle_grid
+	battle_grid = test_grid
+
+	var bow := ItemDatabase.get_item("long_bow") as Weapon
+	var staff := ItemDatabase.get_item("apprentice_staff") as Weapon
+
+	print("--- Terreno plano ---")
+
+	attacker.equipped_weapon = bow
+	print("Arco: ", can_attack(attacker, target))
+
+	attacker.equipped_weapon = staff
+	print("Cajado: ", can_attack(attacker, target))
+
+	print("--- Obstáculo entre as unidades ---")
+
+	test_grid.set_elevation(obstacle, 1)
+
+	attacker.equipped_weapon = bow
+	print("Arco: ", can_attack(attacker, target))
+
+	attacker.equipped_weapon = staff
+	print("Cajado: ", can_attack(attacker, target))
+
+	print(
+		"Alvo destacado? ",
+		get_attack_range_cells(attacker).has(destination)
+	)
+
+	print("--- Alvo em elevação visível ---")
+
+	test_grid.set_elevation(destination, 3)
+
+	attacker.equipped_weapon = bow
+	print("Arco: ", can_attack(attacker, target))
+
+	attacker.equipped_weapon = staff
+	print("Cajado: ", can_attack(attacker, target))
+
+	print("--- Fora do alcance ---")
+
+	target.cell = Vector2i(4, 0)
+	attacker.equipped_weapon = bow
+
+	print("Arco: ", can_attack(attacker, target))
+
+	print("--- Preservação do estado ---")
+
+	print("Posição do executor: ", attacker.cell)
+	print("Ação consumida? ", attacker.has_acted)
+	print("Movimento consumido? ", attacker.has_moved)
+	print("HP do destinatário: ", target.hp)
+
+	battle_grid = original_grid
+
+func test_skill_geometry() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 3),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var origin := Vector2i(0, 1)
+	var obstacle := Vector2i(1, 1)
+	var destination := Vector2i(2, 1)
+	var hidden_cell := Vector2i(3, 1)
+
+	var caster := Unit.new(
+		"caster",
+		"Executor",
+		Team.ALLIES,
+		origin
+	)
+
+	var target := Unit.new(
+		"target",
+		"Destinatário",
+		Team.ENEMIES,
+		destination
+	)
+
+	var hidden_target := Unit.new(
+		"hidden",
+		"Destinatário oculto",
+		Team.ENEMIES,
+		hidden_cell
+	)
+
+	var test_units: Array[Unit] = [
+		caster,
+		target,
+		hidden_target
+	]
+
+	caster.learned_skills.append("fireball")
+	caster.learned_skills.append("flame_burst")
+	caster.learned_skills.append("poison_arrow")
+
+	caster.equipped_weapon = (
+		ItemDatabase.get_item("long_bow") as Weapon
+	)
+
+	var fireball := SkillDatabase.get_skill("fireball")
+	var flame_burst := SkillDatabase.get_skill("flame_burst")
+	var poison_arrow := SkillDatabase.get_skill("poison_arrow")
+
+	print("--- Habilidades em terreno plano ---")
+
+	for skill in [fireball, flame_burst, poison_arrow]:
+		var validation := SkillSystem.validate_skill_geometry(
+			caster,
+			skill,
+			origin,
+			destination,
+			test_grid
+		)
+
+		print(
+			skill.skill_name,
+			": ",
+			SkillSystem.SkillUseResult.keys()[validation]
+		)
+
+	test_grid.set_elevation(obstacle, 1)
+
+	print("--- Destinatário oculto ---")
+
+	for skill in [fireball, flame_burst, poison_arrow]:
+		var validation := SkillSystem.validate_skill_geometry(
+			caster,
+			skill,
+			origin,
+			destination,
+			test_grid
+		)
+
+		print(
+			skill.skill_name,
+			": ",
+			SkillSystem.SkillUseResult.keys()[validation]
+		)
+
+	print("--- Tentativa de execução bloqueada ---")
+
+	var result := SkillSystem.execute_skill_target(
+		caster,
+		"fireball",
+		SkillTarget.from_unit(target),
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", result.was_executed())
+	print("MP restante: ", caster.mp)
+	print("Ação consumida? ", caster.has_acted)
+	print("HP do alvo: ", target.hp)
+
+	test_grid.set_elevation(destination, 3)
+
+	print("--- Destinatário elevado e visível ---")
+
+	for skill in [fireball, flame_burst, poison_arrow]:
+		var validation := SkillSystem.validate_skill_geometry(
+			caster,
+			skill,
+			origin,
+			destination,
+			test_grid
+		)
+
+		print(
+			skill.skill_name,
+			": ",
+			SkillSystem.SkillUseResult.keys()[validation]
+		)
+
+	print("--- Área de efeito ---")
+
+	var affected_cells := SkillSystem.get_affected_cells(
+		origin,
+		destination,
+		flame_burst,
+		test_grid.size
+	)
+
+	var affected_units := SkillSystem.get_affected_units(
+		caster,
+		flame_burst.area,
+		affected_cells,
+		test_units
+	)
+
+	print(
+		"Visão do destinatário oculto: ",
+		VisibilitySystem.has_line_of_sight(
+			origin,
+			hidden_cell,
+			test_grid
+		)
+	)
+
+	print(
+		"Destinatário elevado afetado? ",
+		affected_units.has(target)
+	)
+
+	print(
+		"Destinatário oculto afetado? ",
+		affected_units.has(hidden_target)
+	)
+
+func test_combat_elevation() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(6, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var origin := Vector2i(0, 0)
+	var adjacent := Vector2i(1, 0)
+	var distant := Vector2i(4, 0)
+
+	var attacker := Unit.new(
+		"attacker",
+		"Executor",
+		Team.ALLIES,
+		origin
+	)
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	print("--- Ataques corpo a corpo ---")
+
+	for elevation in range(3):
+
+		test_grid.set_elevation(adjacent, elevation)
+
+		var validation := (
+			CombatGeometry.validate_basic_attack_geometry(
+				attacker,
+				origin,
+				adjacent,
+				test_grid
+			)
+		)
+
+		print(
+			"Diferença de ",
+			elevation,
+			": ",
+			CombatGeometry.AttackValidation.keys()[validation]
+		)
+
+	print("--- Ataque de cima para baixo ---")
+
+	var validation := CombatGeometry.validate_basic_attack_geometry(
+		attacker,
+		adjacent,
+		origin,
+		test_grid
+	)
+
+	print(
+		"Diferença de 2: ",
+		CombatGeometry.AttackValidation.keys()[validation]
+	)
+
+	test_grid.set_elevation(adjacent, 0)
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("long_bow") as Weapon
+	)
+
+	print("--- Alcance do arco ---")
+
+	for elevation in range(4):
+
+		test_grid.set_elevation(origin, elevation)
+
+		var effective_range := (
+			CombatGeometry.get_effective_max_attack_range(
+				attacker,
+				origin,
+				distant,
+				test_grid
+			)
+		)
+
+		validation = (
+			CombatGeometry.validate_basic_attack_geometry(
+				attacker,
+				origin,
+				distant,
+				test_grid
+			)
+		)
+
+		print(
+			"Elevação: ", elevation,
+			" | Alcance: ", effective_range,
+			" | ",
+			CombatGeometry.AttackValidation.keys()[validation]
+		)
+
+	print("--- Alvo na mesma elevação ---")
+
+	test_grid.set_elevation(distant, 3)
+
+	print(
+		"Alcance efetivo: ",
+		CombatGeometry.get_effective_max_attack_range(
+			attacker,
+			origin,
+			distant,
+			test_grid
+		)
+	)
+
+	print("--- Alcance mínimo preservado ---")
+
+	validation = CombatGeometry.validate_basic_attack_geometry(
+		attacker,
+		origin,
+		adjacent,
+		test_grid
+	)
+
+	print(
+		CombatGeometry.AttackValidation.keys()[validation]
+	)
+
+	test_grid.set_elevation(distant, 0)
+
+	print("--- Habilidade dependente de arma ---")
+
+	var poison_arrow := SkillDatabase.get_skill("poison_arrow")
+
+	var skill_validation := SkillSystem.validate_skill_geometry(
+		attacker,
+		poison_arrow,
+		origin,
+		distant,
+		test_grid
+	)
+
+	print(
+		"Poison Arrow: ",
+		SkillSystem.SkillUseResult.keys()[skill_validation]
+	)
+
+	print("--- Ataques mágicos ---")
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("apprentice_staff") as Weapon
+	)
+
+	print(
+		"Alcance base: ",
+		attacker.get_max_attack_range()
+	)
+
+	print(
+		"Alcance efetivo: ",
+		CombatGeometry.get_effective_max_attack_range(
+			attacker,
+			origin,
+			distant,
+			test_grid
+		)
+	)
+
+	print("--- Preservação do estado ---")
+
+	print("Posição: ", attacker.cell)
+	print("Movimento consumido? ", attacker.has_moved)
+	print("Ação consumida? ", attacker.has_acted)
+
+func test_item_elevation() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(4, 3),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var supplies := Inventory.new(8, true)
+
+	supplies.add_item("potion", 2)
+	supplies.add_item("revival_crystal", 1)
+
+	var user := Unit.new(
+		"user",
+		"Executor",
+		Team.ALLIES,
+		Vector2i(0, 0),
+		{},
+		13
+	)
+
+	var target := Unit.new(
+		"target",
+		"Aliado",
+		Team.ALLIES,
+		Vector2i(1, 0),
+		{},
+		13
+	)
+
+	var test_units: Array[Unit] = [
+		user,
+		target
+	]
+
+	print("--- Potion e diferença de altura ---")
+
+	for elevation in range(3):
+
+		test_grid.set_elevation(
+			target.cell,
+			elevation
+		)
+
+		var validation := ItemSystem.validate_item_execution(
+			user,
+			"potion",
+			target,
+			supplies,
+			test_grid,
+			test_units
+		)
+
+		print(
+			"Diferença de ", elevation,
+			": ",
+			ItemSystem.ItemUseResult.keys()[validation]
+		)
+
+	print("--- Tentativa bloqueada ---")
+
+	var result := ItemSystem.execute_item(
+		user,
+		"potion",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", result.was_executed())
+	print("HP do aliado: ", target.hp)
+	print("Poções restantes: ", supplies.get_quantity("potion"))
+	print("Ação consumida? ", user.has_acted)
+
+	print("--- Utilização de cima para baixo ---")
+
+	test_grid.set_elevation(user.cell, 2)
+	test_grid.set_elevation(target.cell, 0)
+
+	var validation := ItemSystem.validate_item_execution(
+		user,
+		"potion",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print(ItemSystem.ItemUseResult.keys()[validation])
+
+	print("--- Utilização no executor ---")
+
+	validation = ItemSystem.validate_item_execution(
+		user,
+		"potion",
+		user,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print(ItemSystem.ItemUseResult.keys()[validation])
+
+	print("--- Destinatário na diagonal ---")
+
+	target.cell = Vector2i(1, 1)
+
+	validation = ItemSystem.validate_item_execution(
+		user,
+		"potion",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print(ItemSystem.ItemUseResult.keys()[validation])
+
+	print("--- Utilização permitida ---")
+
+	target.cell = Vector2i(1, 0)
+	test_grid.set_elevation(user.cell, 0)
+	test_grid.set_elevation(target.cell, 1)
+
+	result = ItemSystem.execute_item(
+		user,
+		"potion",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", result.was_executed())
+	print("HP do aliado: ", target.hp)
+	print("Poções restantes: ", supplies.get_quantity("potion"))
+	print("Ação consumida? ", user.has_acted)
+
+	print("--- Ressurreição com altura incompatível ---")
+
+	user.has_acted = false
+	target.take_damage(target.hp)
+
+	test_grid.set_elevation(target.cell, 2)
+
+	result = ItemSystem.execute_item(
+		user,
+		"revival_crystal",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print(
+		"Validação: ",
+		ItemSystem.ItemUseResult.keys()[
+			result.validation_result
+		]
+	)
+
+	print("Continua incapacitado? ", target.is_incapacitated)
+	print("Cristais restantes: ", supplies.get_quantity("revival_crystal"))
+	print("Ação consumida? ", user.has_acted)
+
+	print("--- Ressurreição em célula ocupada ---")
+
+	test_grid.set_elevation(target.cell, 1)
+
+	var blocker := Unit.new(
+		"blocker",
+		"Ocupante",
+		Team.ENEMIES,
+		target.cell
+	)
+
+	test_units.append(blocker)
+
+	validation = ItemSystem.validate_item_execution(
+		user,
+		"revival_crystal",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print(ItemSystem.ItemUseResult.keys()[validation])
+
+	print("--- Ressurreição permitida ---")
+
+	blocker.cell = Vector2i(2, 0)
+
+	result = ItemSystem.execute_item(
+		user,
+		"revival_crystal",
+		target,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", result.was_executed())
+	print("Aliado ativo? ", target.is_active())
+	print("HP restaurado: ", target.hp)
+	print("Cristais restantes: ", supplies.get_quantity("revival_crystal"))
+	print("Ação consumida? ", user.has_acted)
+
+func test_elevation_accuracy() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(4, 3),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var attacker := Unit.new(
+		"attacker",
+		"Executor",
+		Team.ALLIES,
+		Vector2i(0, 0)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Destinatário",
+		Team.ENEMIES,
+		Vector2i(1, 0)
+	)
+
+	print("--- Precisão base ---")
+	print("Precisão: ", attacker.get_accuracy())
+	print("Evasão do alvo: ", target.get_evasion())
+	print("Chance base: ", attacker.get_hit_chance(target))
+
+	print("--- Ataques convencionais físicos ---")
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	for elevation in range(3):
+
+		test_grid.set_elevation(
+			attacker.cell,
+			elevation
+		)
+
+		print(
+			"Elevação ", elevation,
+			": ",
+			CombatGeometry.calculate_hit_chance(
+				attacker,
+				target,
+				attacker.get_weapon_damage_type(),
+				test_grid
+			)
+		)
+
+	print("--- Desvantagem de altura ---")
+
+	test_grid.set_elevation(attacker.cell, 0)
+	test_grid.set_elevation(target.cell, 1)
+
+	print(
+		"Chance física: ",
+		CombatGeometry.calculate_hit_chance(
+			attacker,
+			target,
+			attacker.get_weapon_damage_type(),
+			test_grid
+		)
+	)
+
+	print("--- Ataques convencionais mágicos ---")
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("apprentice_staff") as Weapon
+	)
+
+	for elevation in range(3):
+
+		test_grid.set_elevation(
+			attacker.cell,
+			elevation
+		)
+
+		print(
+			"Elevação ", elevation,
+			": ",
+			CombatGeometry.calculate_hit_chance(
+				attacker,
+				target,
+				attacker.get_weapon_damage_type(),
+				test_grid
+			)
+		)
+
+	print("--- Efeitos físicos independentes ---")
+
+	var effect := DamageEffect.new()
+
+	effect.damage_source = DamageEffect.DamageSource.INDEPENDENT
+	effect.damage_type = Weapon.DamageType.PHYSICAL
+	effect.requires_hit_check = true
+	effect.accuracy_modifier = 10
+
+	test_grid.set_elevation(attacker.cell, 1)
+	test_grid.set_elevation(target.cell, 0)
+
+	print(
+		"Chance física com modificador de habilidade: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+	print("--- Efeitos mágicos independentes ---")
+
+	effect.damage_type = Weapon.DamageType.MAGICAL
+
+	print(
+		"Chance mágica com modificador de habilidade: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+	print("--- Efeitos dependentes de arma ---")
+
+	effect.damage_source = DamageEffect.DamageSource.WEAPON
+	effect.accuracy_modifier = 0
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("long_bow") as Weapon
+	)
+
+	print(
+		"Arma física: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("apprentice_staff") as Weapon
+	)
+
+	print(
+		"Arma mágica: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+	print("--- Limitação da precisão ---")
+
+	print(
+		"Limite superior: ",
+		attacker.get_hit_chance(target, 200)
+	)
+
+	print(
+		"Limite inferior: ",
+		attacker.get_hit_chance(target, -200)
+	)
+
+	print("--- Modificadores antes da limitação ---")
+
+	attacker.base_attributes[Unit.ATTRIBUTE_DEX] = 25
+
+	effect.damage_source = DamageEffect.DamageSource.INDEPENDENT
+	effect.damage_type = Weapon.DamageType.PHYSICAL
+	effect.accuracy_modifier = -30
+
+	print(
+		"Chance final: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+	print("--- Efeito sem teste de acerto ---")
+
+	effect.requires_hit_check = false
+
+	print(
+		"Chance: ",
+		EffectSystem.calculate_damage_effect_hit_chance(
+			attacker,
+			target,
+			effect,
+			test_grid
+		)
+	)
+
+func test_facing_system() -> void:
+
+	var unit := Unit.new(
+		"test_unit",
+		"Executor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	print("--- Orientações cardinais ---")
+
+	for direction in [
+		FacingSystem.Direction.NORTH,
+		FacingSystem.Direction.EAST,
+		FacingSystem.Direction.SOUTH,
+		FacingSystem.Direction.WEST
+	]:
+
+		print(
+			FacingSystem.Direction.keys()[direction],
+			": ",
+			FacingSystem.get_direction_vector(direction)
+		)
+
+	print("--- Orientação para células ---")
+
+	var targets: Array[Vector2i] = [
+		Vector2i(2, 0),
+		Vector2i(4, 2),
+		Vector2i(2, 4),
+		Vector2i(0, 2)
+	]
+
+	for target in targets:
+
+		unit.face_cell(target)
+
+		print(
+			target,
+			": ",
+			FacingSystem.Direction.keys()[unit.facing]
+		)
+
+	print("--- Preservação da orientação ---")
+
+	unit.face_cell(unit.cell)
+
+	print(
+		FacingSystem.Direction.keys()[unit.facing]
+	)
+
+	print("--- Caminho com desvio ---")
+
+	var path: Array[Vector2i] = [
+		Vector2i(2, 2),
+		Vector2i(2, 3),
+		Vector2i(3, 3),
+		Vector2i(4, 3),
+		Vector2i(4, 2)
+	]
+
+	unit.face_movement_path(path)
+
+	print(
+		"Orientação final: ",
+		FacingSystem.Direction.keys()[unit.facing]
+	)
+
+	print("--- Deslocamento empatado ---")
+
+	var diagonal_path_a: Array[Vector2i] = [
+		Vector2i(2, 2),
+		Vector2i(3, 2),
+		Vector2i(3, 3)
+	]
+
+	unit.face_movement_path(diagonal_path_a)
+
+	print(
+		"Último passo para sul: ",
+		FacingSystem.Direction.keys()[unit.facing]
+	)
+
+	var diagonal_path_b: Array[Vector2i] = [
+		Vector2i(2, 2),
+		Vector2i(2, 3),
+		Vector2i(3, 3)
+	]
+
+	unit.face_movement_path(diagonal_path_b)
+
+	print(
+		"Último passo para leste: ",
+		FacingSystem.Direction.keys()[unit.facing]
+	)
+
+	print("--- Preservação do estado ---")
+
+	print("Posição: ", unit.cell)
+	print("Movimento consumido? ", unit.has_moved)
+	print("Ação consumida? ", unit.has_acted)
+
+func test_action_facing() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var caster := Unit.new(
+		"caster",
+		"Executor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	var enemy := Unit.new(
+		"enemy",
+		"Inimigo",
+		Team.ENEMIES,
+		Vector2i(2, 0)
+	)
+
+	var ally := Unit.new(
+		"ally",
+		"Aliado",
+		Team.ALLIES,
+		Vector2i(1, 2),
+		{},
+		13
+	)
+
+	var test_units: Array[Unit] = [
+		caster,
+		enemy,
+		ally
+	]
+
+	var supplies := Inventory.new(8, true)
+
+	supplies.add_item("potion", 2)
+
+	caster.learned_skills.append("fireball")
+	caster.learned_skills.append("war_cry")
+
+	caster.facing = FacingSystem.Direction.SOUTH
+
+	print("--- Habilidade bloqueada ---")
+
+	test_grid.set_elevation(Vector2i(2, 1), 2)
+
+	var skill_result := SkillSystem.execute_skill_target(
+		caster,
+		"fireball",
+		SkillTarget.from_unit(enemy),
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", skill_result.was_executed())
+
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[caster.facing]
+	)
+
+	print("--- Habilidade direcionada ---")
+
+	test_grid.set_elevation(Vector2i(2, 1), 0)
+
+	skill_result = SkillSystem.execute_skill_target(
+		caster,
+		"fireball",
+		SkillTarget.from_unit(enemy),
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", skill_result.was_executed())
+
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[caster.facing]
+	)
+
+	print("--- Habilidade autocentrada ---")
+
+	caster.has_acted = false
+
+	skill_result = SkillSystem.execute_skill_target(
+		caster,
+		"war_cry",
+		SkillTarget.from_unit(caster),
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", skill_result.was_executed())
+
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[caster.facing]
+	)
+
+	print("--- Utilização inválida de item ---")
+
+	caster.has_acted = false
+
+	test_grid.set_elevation(ally.cell, 2)
+
+	var item_result := ItemSystem.execute_item(
+		caster,
+		"potion",
+		ally,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", item_result.was_executed())
+
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[caster.facing]
+	)
+
+	print("--- Utilização válida de item ---")
+
+	test_grid.set_elevation(ally.cell, 0)
+
+	item_result = ItemSystem.execute_item(
+		caster,
+		"potion",
+		ally,
+		supplies,
+		test_grid,
+		test_units
+	)
+
+	print("Executado? ", item_result.was_executed())
+
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[caster.facing]
+	)
+
+	print("HP do aliado: ", ally.hp)
+
+	print(
+		"Poções restantes: ",
+		supplies.get_quantity("potion")
+	)
+
+	print("--- Preservação da posição ---")
+
+	print("Executor: ", caster.cell)

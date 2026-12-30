@@ -14,6 +14,8 @@ damage_scaling = {
 }
 hands_required = 2
 accessory_slots_penalty = 1
+attack_mode = 1
+trajectory_type = 2
 id = "long_bow"
 item_name = "Arco Longo"
 description = "Um arco de duas mãos com alcance ampliado."

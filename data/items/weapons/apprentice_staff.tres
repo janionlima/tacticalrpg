@@ -12,6 +12,8 @@ damage_scaling = {
 "MAG": 1.0
 }
 hands_required = 2
+attack_mode = 1
+trajectory_type = 1
 id = "apprentice_staff"
 item_name = "Cajado de aprendiz"
 description = "Um cajado simples utilizado por aprendizes para canalizar energia mágica."

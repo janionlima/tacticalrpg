@@ -45,6 +45,7 @@ var progression_bonuses: Dictionary = {
 
 #posição no tabuleiro
 var cell: Vector2i
+var facing: FacingSystem.Direction = FacingSystem.Direction.SOUTH
 
 #Atributos básicos
 var hp: int
@@ -216,8 +217,12 @@ func get_accuracy() -> int:
 func get_evasion() -> int:
 	return 5 + (get_attribute(ATTRIBUTE_SPD) *2)
 
-func get_hit_chance(target: Unit) -> int:
-	var chance = get_accuracy() - target.get_evasion()
+func get_hit_chance(
+	target: Unit,
+	accuracy_modifier: int = 0
+) -> int:
+	var chance := get_accuracy() - target.get_evasion() + accuracy_modifier
+	
 	return clampi(chance, 5, 95)
 
 func calculate_attack_damage(target: Unit) -> int:
@@ -828,3 +833,18 @@ func _process_status_removal_on_damage(
 
 		if (instance.status.removal_triggers & triggers) != 0:
 			remove_status_instance(instance.status.id)
+
+func face_cell(destination: Vector2i) -> void:
+	facing = FacingSystem.get_direction_towards(
+		cell,
+		destination,
+		facing
+	)
+
+func face_movement_path(
+	path: Array[Vector2i]
+) -> void:
+	facing = FacingSystem.get_movement_facing(
+		path,
+		facing
+	)

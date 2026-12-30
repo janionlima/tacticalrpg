@@ -209,32 +209,45 @@ static func calculate_damage_effect(
 static func calculate_damage_effect_hit_chance(
 	caster: Unit,
 	target: Unit,
-	effect: DamageEffect
+	effect: DamageEffect,
+	battle_grid: BattleGrid = null
 ) -> int:
 	if not effect.requires_hit_check:
 		return 100
-	
-	var hit_chance: int = (
-		caster.get_hit_chance(target)
-		+ effect.accuracy_modifier
+		
+	var damage_type := get_damage_effect_type(
+		caster,
+		effect
 	)
 	
-	return clampi(hit_chance, 5, 95)
+	return CombatGeometry.calculate_hit_chance(
+		caster,
+		target,
+		damage_type,
+		battle_grid,
+		effect.accuracy_modifier
+	)
 	
 static func roll_damage_effect_hit(
 	caster: Unit,
 	target: Unit,
-	effect: DamageEffect
+	effect: DamageEffect,
+	battle_grid: BattleGrid = null
 ) -> bool:
 	if not effect.requires_hit_check:
 		return true
-	
-	var hit_chance = calculate_damage_effect_hit_chance(
+		
+	var hit_chance := calculate_damage_effect_hit_chance(
 		caster,
 		target,
-		effect
+		effect,
+		battle_grid
 	)
-	
+	print(
+		"[Precisão de efeito] ", caster.unit_name,
+		" -> ", target.unit_name,
+		": ", hit_chance,"%"
+	)
 	return randi_range(1, 100) <= hit_chance
 
 static func resolve_damage_effect(
@@ -256,8 +269,15 @@ static func resolve_damage_effect(
 	if not target.is_active():
 		return SkillEffectResult.new(SkillEffectResult.ResultType.FAILED)
 	
-	if not roll_damage_effect_hit(caster, target, effect):
-		return SkillEffectResult.new(SkillEffectResult.ResultType.MISSED)
+	if not roll_damage_effect_hit(
+		caster,
+		target,
+		effect,
+		context.battle_grid
+	):
+		return SkillEffectResult.new(
+			SkillEffectResult.ResultType.MISSED
+		)
 	
 	var damage = calculate_damage_effect(caster, target, effect)
 	

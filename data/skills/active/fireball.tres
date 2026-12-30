@@ -23,4 +23,5 @@ activation_type = 1
 mp_cost = 4
 max_range = 3
 effects = Array[ExtResource("1_05m1d")]([SubResource("Resource_ig7tw")])
+trajectory_type = 1
 metadata/_custom_type_script = "uid://8edi2y7gttqi"

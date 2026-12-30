@@ -76,3 +76,11 @@ func has_area_effect() -> bool:
 		return false
 	
 	return area.shape != SkillArea.AreaShape.SINGLE
+
+@export_category("Trajectory")
+
+@export var trajectory_type: VisibilitySystem.TrajectoryType = (
+	VisibilitySystem.TrajectoryType.NONE
+)
+
+@export var requires_line_of_sight: bool = true

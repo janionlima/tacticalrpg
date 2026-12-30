@@ -20,7 +20,11 @@ enum SkillUseResult {
 	TARGET_NOT_INCAPACITATED,
 	INVALID_TARGET_CELL,
 	TARGET_CELL_OCCUPIED,
-	STATUS_RESTRICTED
+	STATUS_RESTRICTED,
+	LINE_OF_SIGHT_BLOCKED,
+	TRAJECTORY_BLOCKED,
+	INVALID_TRAJECTORY,
+	ELEVATION_BLOCKED
 }
 
 static func validate_skill_use(
@@ -57,7 +61,7 @@ static func validate_skill_use(
 			):
 				return SkillUseResult.STATUS_RESTRICTED
 	
-	var uses_weapon: bool = (skill.requires_weapon or not skill.required_weapon_categories.is_empty())
+	var uses_weapon: bool = uses_equipped_weapon(skill)
 	
 	if uses_weapon and unit.has_action_restriction(StatusEffect.ActionRestriction.WEAPON_SKILL):
 		return SkillUseResult.STATUS_RESTRICTED
@@ -79,7 +83,7 @@ static func validate_equipment_requirements(
 	unit: Unit,
 	skill: Skill
 ) -> SkillUseResult:
-	if skill.requires_weapon:
+	if uses_equipped_weapon(skill):
 		if not unit.has_equipped_weapon():
 			return SkillUseResult.WEAPON_REQUIRED
 	
@@ -193,7 +197,7 @@ static func validate_skill_target(
 	caster: Unit,
 	target: SkillTarget,
 	skill: Skill,
-	grid_size: Vector2i,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit]
 ) -> SkillUseResult:
 	if caster == null or target == null or skill == null:
@@ -208,6 +212,7 @@ static func validate_skill_target(
 				caster,
 				target.unit,
 				skill,
+				battle_grid,
 				battle_units
 			)
 		SkillTarget.TargetKind.CELL:
@@ -215,7 +220,7 @@ static func validate_skill_target(
 				caster,
 				target.cell,
 				skill,
-				grid_size,
+				battle_grid,
 				battle_units
 			)
 	
@@ -225,7 +230,7 @@ static func validate_cell_target(
 	caster: Unit,
 	target_cell: Vector2i,
 	skill: Skill,
-	grid_size: Vector2i,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit]
 ) -> SkillUseResult:
 	if caster == null or skill == null:
@@ -237,16 +242,16 @@ static func validate_cell_target(
 	]:
 		return SkillUseResult.INVALID_TARGET_TYPE
 	
-	if not GridGeometry.is_cell_inside_grid(target_cell, grid_size):
-		return SkillUseResult.INVALID_TARGET_CELL
-	
-	var distance = GridGeometry.manhattan_distance(
+	var geometry_validation = validate_skill_geometry(
+		caster,
+		skill,
 		caster.cell,
-		target_cell
+		target_cell,
+		battle_grid
 	)
 	
-	if not is_skill_range_valid(caster, skill, distance):
-		return SkillUseResult.OUT_OF_RANGE
+	if geometry_validation != SkillUseResult.SUCCESS:
+		return geometry_validation
 	
 	if skill.target_type == Skill.TargetType.EMPTY_CELL:
 		if is_target_cell_occupied(target_cell, battle_units):
@@ -258,6 +263,7 @@ static func validate_unit_target(
 	caster: Unit,
 	target: Unit,
 	skill: Skill,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit] = []
 ) -> SkillUseResult:
 	if caster == null:
@@ -286,10 +292,16 @@ static func validate_unit_target(
 	elif not target.is_active():
 		return SkillUseResult.TARGET_INACTIVE
 	
-	var distance: int = GridGeometry.manhattan_distance(caster.cell, target.cell)
+	var geometry_validation := validate_skill_geometry(
+		caster,
+		skill,
+		caster.cell,
+		target.cell,
+		battle_grid
+	)
 	
-	if not is_skill_range_valid(caster, skill, distance):
-		return SkillUseResult.OUT_OF_RANGE
+	if geometry_validation != SkillUseResult.SUCCESS:
+		return geometry_validation
 	
 	if (
 		target.is_incapacitated
@@ -323,6 +335,7 @@ static func execute_validated_skill_context(
 	if not caster.spend_mp(skill.mp_cost):
 		return SkillExecutionResult.new(SkillUseResult.INSUFFICIENT_MP)
 	
+	update_caster_facing(context)
 	resolve_skill_effects(context)
 	caster.has_acted = true
 	
@@ -336,23 +349,17 @@ static func execute_validated_skill_context(
 static func execute_skill(
 	caster: Unit,
 	skill_id: String,
-	target: Unit
+	target: Unit,
+	battle_grid: BattleGrid,
+	battle_units: Array[Unit]
 ) -> SkillExecutionResult:
-	var validation = validate_skill_use(caster, skill_id)
-	
-	if validation != SkillUseResult.SUCCESS:
-		return SkillExecutionResult.new(validation)
-	
-	var skill = SkillDatabase.get_skill(skill_id)
-	
-	validation = validate_unit_target(caster, target, skill)
-	
-	if validation != SkillUseResult.SUCCESS:
-		return SkillExecutionResult.new(validation)
-	
-	var context = SkillExecutionContext.new(caster, skill, target)
-		
-	return execute_validated_skill_context(context)
+	return execute_skill_target(
+		caster,
+		skill_id,
+		SkillTarget.from_unit(target),
+		battle_grid,
+		battle_units
+	)
 
 static func get_area_origin_cell(
 	caster_cell: Vector2i,
@@ -509,7 +516,7 @@ static func execute_skill_target(
 	caster: Unit,
 	skill_id: String,
 	target: SkillTarget,
-	grid_size: Vector2i,
+	battle_grid: BattleGrid,
 	battle_units: Array[Unit]
 ) -> SkillExecutionResult:
 	var validation = validate_skill_use(caster, skill_id)
@@ -523,7 +530,7 @@ static func execute_skill_target(
 		caster,
 		target,
 		skill,
-		grid_size,
+		battle_grid,
 		battle_units
 	)
 	
@@ -534,7 +541,7 @@ static func execute_skill_target(
 		caster.cell,
 		target.get_target_cell(),
 		skill,
-		grid_size
+		battle_grid.size
 	)
 	
 	var affected_units: Array[Unit] = []
@@ -557,5 +564,126 @@ static func execute_skill_target(
 		affected_units
 	)
 	context.battle_units.assign(battle_units)
+	context.battle_grid = battle_grid
 	
 	return execute_validated_skill_context(context)
+
+static func uses_equipped_weapon(skill: Skill) -> bool:
+	if skill == null:
+		return false
+	
+	return (
+		skill.requires_weapon
+		or not skill.required_weapon_categories.is_empty()
+		or skill.range_type == Skill.RangeType.WEAPON
+	)
+
+static func validate_skill_geometry(
+	caster: Unit,
+	skill: Skill,
+	origin: Vector2i,
+	destination: Vector2i,
+	battle_grid: BattleGrid
+) -> SkillUseResult:
+	if caster == null:
+		return SkillUseResult.INVALID_UNIT
+		
+	if skill == null:
+		return SkillUseResult.SKILL_NOT_FOUND
+		
+	if battle_grid == null:
+		return SkillUseResult.INVALID_TARGET_CELL
+		
+	if (
+		not battle_grid.is_inside(origin)
+		or not battle_grid.is_inside(destination)
+	):
+		return SkillUseResult.INVALID_TARGET_CELL
+		
+	var distance := GridGeometry.manhattan_distance(
+		origin,
+		destination
+	)
+	
+	if skill.range_type == Skill.RangeType.FIXED:
+		if not is_skill_range_valid(caster, skill, distance):
+			return SkillUseResult.OUT_OF_RANGE
+	
+	var trajectory_type := skill.trajectory_type
+	
+	var requires_line_of_sight := (
+		skill.requires_line_of_sight
+	)
+	
+	if uses_equipped_weapon(skill):
+		if not caster.has_equipped_weapon():
+			return SkillUseResult.WEAPON_REQUIRED
+		
+		var reach_validation := CombatGeometry.validate_weapon_reach(
+			caster,
+			origin,
+			destination,
+			battle_grid
+		)
+
+		match reach_validation:
+			CombatGeometry.AttackValidation.OUT_OF_RANGE:
+				return SkillUseResult.OUT_OF_RANGE
+			CombatGeometry.AttackValidation.ELEVATION_BLOCKED:
+				return SkillUseResult.ELEVATION_BLOCKED
+			CombatGeometry.AttackValidation.SUCCESS:
+				pass
+			_:
+				return SkillUseResult.INVALID_TARGET_CELL
+		
+		trajectory_type = (
+			caster.equipped_weapon.trajectory_type
+		)
+		
+		requires_line_of_sight = (
+			caster.equipped_weapon.requires_line_of_sight
+		)
+		
+	var path_validation := (
+		VisibilitySystem.validate_attack_path(
+			origin,
+			destination,
+			battle_grid,
+			trajectory_type,
+			requires_line_of_sight
+		)
+	)
+	
+	match path_validation:
+		VisibilitySystem.PathValidation.SUCCESS:
+			return SkillUseResult.SUCCESS
+		VisibilitySystem.PathValidation.INVALID_CELL:
+			return SkillUseResult.INVALID_TARGET_CELL
+		VisibilitySystem.PathValidation.LINE_OF_SIGHT_BLOCKED:
+			return SkillUseResult.LINE_OF_SIGHT_BLOCKED
+		VisibilitySystem.PathValidation.TRAJECTORY_BLOCKED:
+			return SkillUseResult.TRAJECTORY_BLOCKED
+	
+	return SkillUseResult.INVALID_TRAJECTORY
+
+static func update_caster_facing(
+	context: SkillExecutionContext
+) -> void:
+	if context == null:
+		return
+		
+	if context.caster == null or context.skill == null:
+		return
+		
+	if context.skill_target == null:
+		return
+		
+	# Habilidades autocentradas preservarão a orientação
+	# até implementarmos a escolha manual.
+	if context.skill.area != null:
+		if context.skill.area.origin == SkillArea.AreaOrigin.CASTER:
+			return
+	
+	context.caster.face_cell(
+		context.skill_target.get_target_cell()
+	)

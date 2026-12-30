@@ -9,6 +9,7 @@ var affected_cells: Array[Vector2i] = []
 var affected_units: Array[Unit] = []
 var effect_execution_results: Array[SkillEffectExecutionResult] = []
 
+var battle_grid: BattleGrid = null
 var battle_units: Array[Unit] = []
 
 func _init(

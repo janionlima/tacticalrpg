@@ -6,6 +6,7 @@
 [ext_resource type="Script" uid="uid://dph0sca4n8cj5" path="res://scripts/ui/battleLogPanel.gd" id="3_h2yge"]
 [ext_resource type="Script" uid="uid://b15p3cs00080g" path="res://scripts/ui/battleNotificationPanel.gd" id="4_1bvp3"]
 [ext_resource type="Script" uid="uid://de3yb0l6y5v1u" path="res://scripts/ui/battleResultPanel.gd" id="5_lquwl"]
+[ext_resource type="Script" uid="uid://bk5kh24feplcn" path="res://scripts/ui/facingPanel.gd" id="6_272bh"]
 
 [node name="Main" type="Node2D" unique_id=786545253]
 script = ExtResource("1_ig7tw")
@@ -290,6 +291,14 @@ scroll_active = false
 [node name="NotificationTimer" type="Timer" parent="CanvasLayer/BattleNotificationPanel" unique_id=805308461]
 wait_time = 3.0
 one_shot = true
+
+[node name="FacingPanel" type="Control" parent="CanvasLayer" unique_id=1987411812]
+visible = false
+layout_mode = 3
+anchors_preset = 0
+offset_right = 40.0
+offset_bottom = 40.0
+script = ExtResource("6_272bh")
 
 [node name="BattleResultPanel" type="PanelContainer" parent="CanvasLayer" unique_id=1198817629]
 visible = false
