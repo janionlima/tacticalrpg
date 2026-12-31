@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AIBehaviorProfile" format=3 uid="uid://cvgx5f2mwo46g"]
+
+[ext_resource type="Script" uid="uid://bl14ec6hlabgk" path="res://scripts/resources/aiBehaviorProfile.gd" id="1_yrc25"]
+
+[resource]
+script = ExtResource("1_yrc25")
+display_name = "Cautious"
+damage_weight = 0.8
+incapacitation_weight = 6.0
+counterattack_risk_weight = 1.25
+movement_cost_weight = 0.5
+exposure_damage_weight = 0.65
+exposure_incapacitation_weight = 6.0
+metadata/_custom_type_script = "uid://bl14ec6hlabgk"

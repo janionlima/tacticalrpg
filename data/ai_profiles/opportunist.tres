@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="AIBehaviorProfile" format=3 uid="uid://dv5s6k4qn4b8m"]
+
+[ext_resource type="Script" uid="uid://bl14ec6hlabgk" path="res://scripts/resources/aiBehaviorProfile.gd" id="1_g07co"]
+
+[resource]
+script = ExtResource("1_g07co")
+display_name = "Opportunist"
+incapacitation_weight = 14.0
+movement_cost_weight = 0.3
+approach_weight = 2.0
+exposure_damage_weight = 0.35
+metadata/_custom_type_script = "uid://bl14ec6hlabgk"

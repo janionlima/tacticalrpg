@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AIBehaviorProfile" format=3 uid="uid://bd3h0yfsinao2"]
+
+[ext_resource type="Script" uid="uid://bl14ec6hlabgk" path="res://scripts/resources/aiBehaviorProfile.gd" id="1_dfcm8"]
+
+[resource]
+script = ExtResource("1_dfcm8")
+display_name = "Defensive"
+damage_weight = 0.8
+incapacitation_weight = 6.0
+counterattack_risk_weight = 1.5
+movement_cost_weight = 0.75
+exposure_damage_weight = 0.8
+exposure_incapacitation_weight = 7.0
+metadata/_custom_type_script = "uid://bl14ec6hlabgk"

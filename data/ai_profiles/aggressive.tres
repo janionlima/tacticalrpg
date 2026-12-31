@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AIBehaviorProfile" format=3 uid="uid://b0yr3fc724ith"]
+
+[ext_resource type="Script" uid="uid://bl14ec6hlabgk" path="res://scripts/resources/aiBehaviorProfile.gd" id="1_34qvk"]
+
+[resource]
+script = ExtResource("1_34qvk")
+display_name = "Aggressive"
+damage_weight = 1.5
+incapacitation_weight = 10.0
+counterattack_risk_weight = 0.5
+movement_cost_weight = 0.15
+exposure_damage_weight = 0.2
+exposure_incapacitation_weight = 2.0
+metadata/_custom_type_script = "uid://bl14ec6hlabgk"

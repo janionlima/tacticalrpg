@@ -215,25 +215,10 @@ static func get_position_accuracy_modifier(
 	target: Unit,
 	damage_type: Weapon.DamageType
 ) -> int:
-	if damage_type != Weapon.DamageType.PHYSICAL:
-		return 0
-	var attack_position := get_attack_position(
-		attacker,
-		target
+	return get_accuracy_modifier_for_position(
+		get_attack_position(attacker, target),
+		damage_type
 	)
-	match attack_position:
-		FacingSystem.AttackPosition.SIDE:
-			return SIDE_ACCURACY_MODIFIER
-		FacingSystem.AttackPosition.REAR:
-			return REAR_ACCURACY_MODIFIER
-	return 0
-	
-	match attack_position:
-		FacingSystem.AttackPosition.SIDE:
-			return SIDE_ACCURACY_MODIFIER
-		FacingSystem.AttackPosition.REAR:
-			return REAR_ACCURACY_MODIFIER
-	return 0
 
 static func calculate_hit_chance(
 	attacker: Unit,
@@ -241,24 +226,52 @@ static func calculate_hit_chance(
 	damage_type: Weapon.DamageType,
 	battle_grid: BattleGrid,
 	additional_modifier: int = 0
-) -> int:	
+) -> int:
+	return calculate_hit_chance_at(
+		attacker,
+		target,
+		attacker.cell,
+		target.cell,
+		target.facing,
+		damage_type,
+		battle_grid,
+		additional_modifier
+	)
+
+static func calculate_hit_chance_at(
+	attacker: Unit,
+	target: Unit,
+	origin: Vector2i,
+	destination: Vector2i,
+	target_facing: FacingSystem.Direction,
+	damage_type: Weapon.DamageType,
+	battle_grid: BattleGrid,
+	additional_modifier: int = 0
+) -> int:
 	var elevation_modifier := (
 		get_elevation_accuracy_modifier(
-			attacker.cell,
-			target.cell,
+			origin,
+			destination,
 			battle_grid,
 			damage_type
 		)
 	)
-	
-	var position_modifier = get_position_accuracy_modifier(
-		attacker,
-		target,
-		damage_type
+	var attack_position := get_attack_position_at(
+		origin,
+		destination,
+		target_facing
 	)
-	
-	var total_modifier = additional_modifier + elevation_modifier + position_modifier
-	
+	var position_modifier := (
+		get_accuracy_modifier_for_position(
+			attack_position,
+			damage_type
+		)
+	)
+	var total_modifier := (
+		additional_modifier
+		+ elevation_modifier
+		+ position_modifier
+	)
 	return attacker.get_hit_chance(
 		target,
 		total_modifier
@@ -270,15 +283,27 @@ static func get_attack_position(
 ) -> FacingSystem.AttackPosition:
 	if attacker == null or target == null:
 		return FacingSystem.AttackPosition.NONE
-		
-	var target_direction := (
-		FacingSystem.get_direction_vector(
-			target.facing
-		)
-	)
-	return FacingSystem.get_attack_position(
+	
+	return get_attack_position_at(
 		attacker.cell,
 		target.cell,
+		target.facing
+	)
+
+static func get_attack_position_at(
+	origin: Vector2i,
+	destination: Vector2i,
+	target_facing: FacingSystem.Direction
+) -> FacingSystem.AttackPosition:
+	var target_direction := (
+		FacingSystem.get_direction_vector(
+			target_facing
+		)
+	)
+	
+	return FacingSystem.get_attack_position(
+		origin,
+		destination,
 		target_direction
 	)
 
@@ -286,11 +311,28 @@ static func is_counterattack_position_allowed(
 	attacker: Unit,
 	defender: Unit
 ) -> bool:
-	var attack_position := get_attack_position(
-		attacker,
-		defender
+	return is_counterattack_allowed_for_position(
+		get_attack_position(attacker, defender)
 	)
+
+static func is_counterattack_allowed_for_position(
+	attack_position: FacingSystem.AttackPosition
+) -> bool:
 	return attack_position in [
 		FacingSystem.AttackPosition.FRONT,
 		FacingSystem.AttackPosition.SIDE
 	]
+
+static func get_accuracy_modifier_for_position(
+	attack_position: FacingSystem.AttackPosition,
+	damage_type: Weapon.DamageType
+) -> int:
+	if damage_type != Weapon.DamageType.PHYSICAL:
+		return 0
+		
+	match attack_position:
+		FacingSystem.AttackPosition.SIDE:
+			return SIDE_ACCURACY_MODIFIER
+		FacingSystem.AttackPosition.REAR:
+			return REAR_ACCURACY_MODIFIER
+	return 0

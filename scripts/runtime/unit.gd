@@ -88,6 +88,9 @@ var global_level: int:
 
 var learned_skills: Array[String] = []
 
+# Perfil comportamental da IA
+var ai_profile: AIBehaviorProfile = null
+
 #Construtor
 func _init(
 	unit_id: String,

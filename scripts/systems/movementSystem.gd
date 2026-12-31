@@ -17,7 +17,8 @@ static func can_traverse_cell(
 	unit: Unit,
 	coordinates: Vector2i,
 	grid: BattleGrid,
-	units: Array[Unit]
+	units: Array[Unit],
+	position_overrides: Dictionary[Unit, Vector2i] = {}
 ) -> bool:
 	if unit == null or not unit.is_active():
 		return false
@@ -43,7 +44,7 @@ static func can_traverse_cell(
 		if not other_unit.is_active():
 			continue
 		
-		if other_unit.cell != coordinates:
+		if _get_unit_position(other_unit, position_overrides) != coordinates:
 			continue
 		
 		if other_unit.team != unit.team:
@@ -55,13 +56,15 @@ static func can_end_movement(
 	unit: Unit,
 	coordinates: Vector2i,
 	grid: BattleGrid,
-	units: Array[Unit]
+	units: Array[Unit],
+	position_overrides: Dictionary[Unit, Vector2i] = {}
 ) -> bool:
 	if not can_traverse_cell(
 		unit,
 		coordinates,
 		grid,
-		units
+		units,
+		position_overrides
 	):
 		return false
 	
@@ -72,7 +75,7 @@ static func can_end_movement(
 		if not other_unit.is_active():
 			continue
 		
-		if other_unit.cell == coordinates:
+		if _get_unit_position(other_unit, position_overrides) == coordinates:
 			return false
 	
 	return true
@@ -82,7 +85,8 @@ static func get_step_cost(
 	from: Vector2i,
 	to: Vector2i,
 	grid: BattleGrid,
-	units: Array[Unit]
+	units: Array[Unit],
+	position_overrides: Dictionary[Unit, Vector2i] = {}
 ) -> int:
 	if grid == null:
 		return BLOCKED_COST
@@ -101,7 +105,8 @@ static func get_step_cost(
 		unit,
 		to,
 		grid,
-		units
+		units,
+		position_overrides
 	):
 		return BLOCKED_COST
 	
@@ -141,14 +146,15 @@ static func calculate_reachable_cells(
 	unit: Unit,
 	movement_budget: int,
 	grid: BattleGrid,
-	units: Array[Unit]
+	units: Array[Unit],
+	position_overrides: Dictionary[Unit, Vector2i] = {}
 ) -> MovementSearchResult:
 	var result := MovementSearchResult.new()
 	
 	if unit == null or grid == null:
 		return result
 		
-	result.origin = unit.cell
+	result.origin = _get_unit_position(unit,position_overrides)
 	
 	if not unit.is_active():
 		return result
@@ -156,12 +162,12 @@ static func calculate_reachable_cells(
 	if movement_budget < 0:
 		return result
 	
-	if not grid.is_inside(unit.cell):
+	if not grid.is_inside(result.origin):
 		return result
 		
-	result.costs[unit.cell] = 0
+	result.costs[result.origin] = 0
 	
-	var frontier: Array[Vector2i] = [unit.cell]
+	var frontier: Array[Vector2i] = [result.origin]
 	
 	while not frontier.is_empty():
 		var lowest_index := _get_lowest_cost_index(
@@ -180,7 +186,8 @@ static func calculate_reachable_cells(
 				unit,
 				current,
 				grid,
-				units
+				units,
+				position_overrides
 			):
 				result.destinations.append(current)
 			
@@ -191,7 +198,8 @@ static func calculate_reachable_cells(
 				current,
 				neighbor,
 				grid,
-				units
+				units,
+				position_overrides
 			)
 			
 			if step_cost == BLOCKED_COST:
@@ -213,3 +221,9 @@ static func calculate_reachable_cells(
 				frontier.append(neighbor)
 				
 	return result
+
+static func _get_unit_position(
+	unit: Unit,
+	position_overrides: Dictionary[Unit, Vector2i]
+) -> Vector2i:
+	return position_overrides.get(unit, unit.cell)

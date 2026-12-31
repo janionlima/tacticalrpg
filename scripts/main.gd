@@ -187,10 +187,13 @@ var battle_supplies: Inventory = Inventory.new(8, true)
 
 #UI do BattleResultPanel
 @onready var battle_result_panel: BattleResultPanel = $CanvasLayer/BattleResultPanel
-@export_file("*.tscn") var main_menu_scene_path: String = ""
 
 #UI do FacingPanel
 @onready var facing_panel: FacingPanel = $CanvasLayer/FacingPanel
+
+#Variáveis exportadas
+@export_file("*.tscn") var main_menu_scene_path: String = ""
+@export var use_tactical_ai: bool = false
 
 func _draw() -> void:
 	if battle_grid == null:
@@ -275,10 +278,16 @@ func _ready() -> void:
 	units[2].learned_skills.append("sleep")
 	units[3].learned_skills.append("poison_arrow")
 	
+	var root = StatusDatabase.get_status("root")
+	var stun = StatusDatabase.get_status("stun")
+	
+	#StatusSystem.apply_status(units[4],root,units[2])
+	#StatusSystem.apply_status(units[5],stun,units[2])
 	
 	#Area para testes
 	
 	#battle_grid.set_elevation(Vector2i(5,3), 2)
+	#battle_grid.set_elevation(Vector2i(4,3), 2)
 	battle_grid.set_elevation(Vector2i(5,5), 1)
 	
 	
@@ -290,6 +299,7 @@ func _ready() -> void:
 			unit.facing = FacingSystem.Direction.WEST
 	
 	#inicio do jogo
+	initialize_ai_profiles()
 	start_turn(Team.ALLIES)
 
 func _input(event: InputEvent) -> void:
@@ -2298,6 +2308,86 @@ func print_status_action_result(
 			true
 		)
 
+func print_combat_forecast(forecast: CombatForecast) -> void:
+	if forecast == null:
+		print("Previsão inválida!")
+		return
+		
+	print("Precisão: ", forecast.hit_chance, "%")
+	print("Dano potencial: ", forecast.potential_damage)
+	print("Dano esperado: %.2f" % forecast.expected_damage)
+	print(
+		"Chance de incapacitação: %.1f%%" % (
+			forecast.incapacitation_probability * 100.0
+		)
+	)
+	print("Contra-ataque possível? ",forecast.counterattack_possible)
+	print(
+		"Chance de contra-ataque: %.1f%%" % (
+			forecast.counterattack_probability * 100.0
+		)
+	)
+	print("Precisão do contra-ataque: ", forecast.counterattack_hit_chance,"%")
+	print(
+		"Dano esperado recebido: %.2f" % (
+			forecast.expected_counterattack_damage
+		)
+	)
+
+func print_ai_candidate(candidate: AIActionCandidate) -> void:
+	if candidate == null:
+		print("Nenhuma decisão válida!")
+		return
+	print(
+		"Ação: ",
+		AIActionCandidate.ActionType.keys()[candidate.action_type]
+	)
+	print("Destino: ", candidate.get_destination())
+	print("Alvo: ", candidate.target_id)
+	print("Custo: ", candidate.movement_cost)
+	print("Utilidade: %.2f" % candidate.score)
+	if candidate.forecast != null:
+		print(
+			"Posição de ataque: ",
+			FacingSystem.AttackPosition.keys()[
+				candidate.forecast.attack_position
+			]
+		)
+		print(
+			"Dano esperado: %.2f" % (
+				candidate.forecast.expected_damage
+			)
+		)
+		print(
+			"Risco de dano: %.2f" % (
+				candidate.forecast.expected_counterattack_damage
+			)
+		)
+
+func print_exposure_forecast(
+	forecast: AIExposureForecast
+) -> void:
+	if forecast == null:
+		print("Previsão inválida!")
+		return
+		
+	print("Ameaças: ", forecast.threat_count)
+	print("Dano máximo: ", forecast.maximum_damage)
+	print("Dano esperado: %.3f" % forecast.expected_damage)
+	print("Chance de incapacitação: %.2f%%" % (
+		forecast.incapacitation_probability * 100.0
+	))
+	for attacker_id in forecast.hit_chances:
+		print(
+			attacker_id,
+			" | Precisão: ",
+			forecast.hit_chances[attacker_id],
+			"% | Dano: ",
+			forecast.potential_damages[attacker_id],
+			" | Origem: ",
+			forecast.best_attack_positions[attacker_id]
+		)
+
 func update_unit_info(unit_index: int = -1):
 	var index_to_display = selected_unit_index if unit_index == -1 else unit_index
 	
@@ -2627,6 +2717,322 @@ func start_turn(team: Team) -> void:
 	if current_turn_team == Team.ENEMIES:
 		run_enemy_turn()
 
+func initialize_ai_profiles() -> void:
+	for unit in units:
+		match unit.id:
+			"enemy_01":
+				unit.ai_profile = preload(
+					"res://data/ai_profiles/aggressive.tres"
+				)
+			"enemy_02":
+				unit.ai_profile = preload(
+					"res://data/ai_profiles/defensive.tres"
+				)
+			"enemy_03":
+				unit.ai_profile = preload(
+					"res://data/ai_profiles/cautious.tres"
+				)
+
+func find_ai_target_index(target_id: String) -> int:
+	for i in range(units.size()):
+		if units[i].id == target_id:
+			return i
+	return -1
+
+func execute_ai_candidate(
+	actor_index: int,
+	candidate: AIActionCandidate
+) -> bool:
+	if candidate == null or battle_ended:
+		return false
+		
+	if actor_index < 0 or actor_index >= units.size():
+		return false
+		
+	var actor := units[actor_index]
+	
+	if not actor.is_active() or actor.has_acted:
+		return false
+	
+	if current_turn_team != actor.team:
+		return false
+		
+	if candidate.actor_id != actor.id:
+		return false
+		
+	if candidate.origin != actor.cell:
+		return false
+		
+	var destination := candidate.get_destination()
+	var target_index: int = -1
+	# Validação do tipo de ação.
+	match candidate.action_type:
+		AIActionCandidate.ActionType.WAIT:
+			if candidate.requires_movement():
+				return false
+		AIActionCandidate.ActionType.MOVE:
+			if not candidate.requires_movement():
+				return false
+		AIActionCandidate.ActionType.BASIC_ATTACK:
+			if not actor.can_perform_basic_attack():
+				return false
+			target_index = find_ai_target_index(
+				candidate.target_id
+			)
+			if target_index == -1:
+				return false
+				
+			var target := units[target_index]
+			
+			if not target.is_active():
+				return false
+				
+			if not actor.is_enemy_of(target):
+				return false
+				
+			if target.team != Team.ALLIES:
+				return false
+				
+			var validation := (
+				CombatGeometry.validate_basic_attack_geometry(
+					actor,
+					destination,
+					target.cell,
+					battle_grid
+				)
+			)
+			if validation != CombatGeometry.AttackValidation.SUCCESS:
+				return false
+		_:
+			return false
+			
+	# Validação do deslocamento planejado.
+	var validated_path: Array[Vector2i] = []
+	
+	if candidate.requires_movement():
+		if actor.has_moved:
+			return false
+			
+		if not actor.can_perform_movement():
+			return false
+			
+		var movement_result := (
+			MovementSystem.calculate_reachable_cells(
+				actor,
+				actor.get_movement_range(),
+				battle_grid,
+				units
+			)
+		)
+		
+		validated_path = movement_result.get_path_to(
+			destination
+		)
+		
+		if validated_path.is_empty():
+			return false
+			
+		if validated_path != candidate.path:
+			return false
+			
+		if movement_result.get_cost(destination) != candidate.movement_cost:
+			return false
+	# Execução do deslocamento.
+	if candidate.requires_movement():
+		actor.face_movement_path(validated_path)
+		actor.cell = destination
+		actor.has_moved = true
+		print(
+			actor.unit_name,
+			" se moveu para ",
+			destination
+		)
+		print("Custo de movimento: ", candidate.movement_cost)
+		print("Caminho: ", validated_path)
+		print(
+			"Orientação: ",
+			FacingSystem.Direction.keys()[actor.facing]
+		)
+	# Execução da ação.
+	match candidate.action_type:
+		AIActionCandidate.ActionType.BASIC_ATTACK:
+			attack(actor_index, target_index)
+		AIActionCandidate.ActionType.WAIT, \
+		AIActionCandidate.ActionType.MOVE:
+			actor.facing = candidate.final_facing
+			print(
+				actor.unit_name,
+				" aguardou voltado para ",
+				FacingSystem.Direction.keys()[actor.facing]
+			)
+	
+	actor.has_acted = true
+	
+	queue_redraw()
+	return true
+
+func execute_tactical_enemy_turn(
+	enemy_index: int
+) -> bool:
+	var enemy := units[enemy_index]
+	
+	if not enemy.is_active() or enemy.has_acted:
+		return false
+		
+	# Geração das decisões.
+	var candidates := TacticalAI.generate_candidates(
+		enemy,
+		battle_grid,
+		units,
+		Team.ALLIES
+	)
+	
+	# Avaliação das decisões.
+	TacticalAI.score_candidates(
+		enemy,
+		candidates,
+		units,
+		battle_grid,
+		COUNTERATTACK_CHANCE
+	)
+	
+	TacticalAI.score_approach_candidates(
+		enemy,
+		candidates,
+		units,
+		battle_grid,
+		Team.ALLIES,
+		TacticalAI.resolve_profile(enemy)
+	)
+	
+	var best_without_exposure := TacticalAI.choose_best_candidate(candidates)
+	
+	if best_without_exposure != null:
+		print("--- Melhor decisão antes da exposição ---")
+		print_ai_candidate(best_without_exposure)
+	
+	TacticalAI.score_exposure_candidates(
+		enemy,
+		candidates,
+		units,
+		battle_grid,
+		Team.ALLIES,
+		TacticalAI.resolve_profile(enemy)
+	)
+	
+	if best_without_exposure != null:
+		print("--- Decisão anterior após avaliar exposição ---")
+		print_ai_candidate(best_without_exposure)
+		print("Dano por exposição: %.2f" % (
+			best_without_exposure.exposure_expected_damage
+		))
+		print("Risco de incapacitação: %.2f%%" % (
+			best_without_exposure.exposure_incapacitation_probability
+			* 100.0
+		))
+		print("Penalidade: %.2f" % (
+			best_without_exposure.exposure_penalty
+		))
+	
+	# Verificação de oportunidades ofensivas.
+	var has_attack_candidate: bool = false
+	for candidate in candidates:
+		if candidate == null or candidate.score == -INF:
+			continue
+		if candidate.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+			has_attack_candidate = true
+			break
+			
+	# Fallback temporário para a IA anterior.
+	if not has_attack_candidate and enemy.can_perform_basic_attack():
+		print(
+			"[IA] ", enemy.unit_name,
+			": sem oportunidade ofensiva imediata."
+		)
+		print("[IA] Avaliando aproximação estratégica.")
+
+	# Seleção da melhor decisão.
+	var best := TacticalAI.choose_best_candidate(
+		candidates
+	)
+	
+	if best == null:
+		return false
+	
+	if best.action_type == AIActionCandidate.ActionType.WAIT:
+		var offensive_candidates: Array[AIActionCandidate] = []
+		for candidate in candidates:
+			if candidate == null:
+				continue
+			if candidate.action_type != AIActionCandidate.ActionType.BASIC_ATTACK:
+				continue
+			if candidate.score == -INF:
+				continue
+			offensive_candidates.append(candidate)
+		var best_attack := TacticalAI.choose_best_candidate(
+			offensive_candidates
+		)
+		if best_attack != null:
+			print("--- Melhor ataque descartado ---")
+			print_ai_candidate(best_attack)
+			print(
+				"Utilidade de aguardar: %.2f" % best.score
+			)
+	
+	var profile := TacticalAI.resolve_profile(enemy)
+	print("================================")
+	print("[Utility AI] ", enemy.unit_name)
+	print("Perfil: ", profile.display_name)
+	print("Candidatos avaliados: ", candidates.size())
+	print(
+		"Ação escolhida: ",
+		AIActionCandidate.ActionType.keys()[best.action_type]
+	)
+	print("Destino: ", best.get_destination())
+	print("Alvo: ", best.target_id)
+	print("Utilidade: %.2f" % best.score)
+
+	if best.forecast != null:
+		print(
+			"Posição de ataque: ",
+			FacingSystem.AttackPosition.keys()[
+				best.forecast.attack_position
+			]
+		)
+		print(
+			"Dano esperado: %.2f" % (
+				best.forecast.expected_damage
+			)
+		)
+		print(
+			"Risco de dano: %.2f" % (
+				best.forecast.expected_counterattack_damage
+			)
+		)		
+		
+	print("Dano esperado por exposição: %.2f" % (
+		best.exposure_expected_damage
+	))
+	print("Risco de incapacitação por exposição: %.2f%%" % (
+		best.exposure_incapacitation_probability * 100.0
+	))
+	print("Penalidade por exposição: %.2f" % (
+		best.exposure_penalty
+	))	
+	print("Utilidade sem exposição: %.2f" % (
+		best.score + best.exposure_penalty
+	))
+	
+	print("Progresso estratégico: ", best.approach_progress)
+	print("Utilidade estratégica: %.2f" % best.approach_utility)	
+		
+	print("================================")
+	
+	return execute_ai_candidate(
+		enemy_index,
+		best
+	)
+
 func run_enemy_turn() ->void:
 	if battle_ended:
 		return
@@ -2635,6 +3041,13 @@ func run_enemy_turn() ->void:
 	for i in range(units.size()):
 		if units[i].team == Team.ENEMIES and is_unit_active(i):
 			var enemy = units[i]
+			
+			if use_tactical_ai:
+				if execute_tactical_enemy_turn(i):
+					if battle_ended:
+						return
+					continue
+			
 			var target_index = find_nearest_ally(enemy.cell)
 						
 			if target_index != -1:
@@ -3279,3 +3692,2066 @@ func check_victory()-> void:
 		update_unit_info()
 		update_action_panel()
 		queue_redraw()
+	
+func test_tactical_ai_candidates() -> void:
+
+	var origin := Vector2i(1, 1)
+
+	var movement_path: Array[Vector2i] = [
+		Vector2i(1, 1),
+		Vector2i(2, 1)
+	]
+
+	var wait_candidate := AIActionCandidate.new(
+		"enemy_01",
+		AIActionCandidate.ActionType.WAIT,
+		origin,
+		[origin],
+		0,
+		FacingSystem.Direction.SOUTH
+	)
+
+	var move_candidate := AIActionCandidate.new(
+		"enemy_01",
+		AIActionCandidate.ActionType.MOVE,
+		origin,
+		movement_path,
+		1,
+		FacingSystem.Direction.EAST
+	)
+
+	var attack_candidate := AIActionCandidate.new(
+		"enemy_01",
+		AIActionCandidate.ActionType.BASIC_ATTACK,
+		origin,
+		[
+			Vector2i(1, 1),
+			Vector2i(2, 1),
+			Vector2i(3, 1)
+		],
+		2,
+		FacingSystem.Direction.EAST,
+		"hero"
+	)
+
+	wait_candidate.score = 0.0
+	move_candidate.score = 5.0
+	attack_candidate.score = 10.0
+
+	var candidates: Array[AIActionCandidate] = [
+		wait_candidate,
+		move_candidate,
+		attack_candidate
+	]
+
+	print("--- Representação das decisões ---")
+
+	for candidate in candidates:
+		print(
+			AIActionCandidate.ActionType.keys()[candidate.action_type],
+			" | Destino: ", candidate.get_destination(),
+			" | Movimento: ", candidate.requires_movement(),
+			" | Custo: ", candidate.movement_cost,
+			" | Utilidade: ", candidate.score
+		)
+
+	print("--- Seleção por utilidade ---")
+
+	var best := TacticalAI.choose_best_candidate(candidates)
+
+	print(
+		"Melhor ação: ",
+		AIActionCandidate.ActionType.keys()[best.action_type]
+	)
+
+	print("Alvo: ", best.target_id)
+	print("Destino: ", best.get_destination())
+
+	print("--- Desempate por custo de movimento ---")
+
+	attack_candidate.score = 5.0
+
+	best = TacticalAI.choose_best_candidate(candidates)
+
+	print(
+		"Melhor ação: ",
+		AIActionCandidate.ActionType.keys()[best.action_type]
+	)
+
+	print("Custo: ", best.movement_cost)
+
+	print("--- Preservação do caminho ---")
+
+	movement_path.clear()
+
+	print("Caminho original: ", movement_path)
+	print("Caminho do candidato: ", move_candidate.path)
+
+	print("--- Ausência de candidatos ---")
+
+	var empty_candidates: Array[AIActionCandidate] = []
+
+	print(
+		"Resultado nulo? ",
+		TacticalAI.choose_best_candidate(empty_candidates) == null
+	)
+
+func test_tactical_ai_generation() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 4),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	test_grid.set_terrain(
+		Vector2i(0, 1),
+		TerrainDatabase.get_terrain("wall")
+	)
+
+	var actor := Unit.new(
+		"executor",
+		"Executor",
+		Team.ENEMIES,
+		Vector2i(1, 1)
+	)
+
+	actor.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	var target_a := Unit.new(
+		"target_a",
+		"Alvo A",
+		Team.ALLIES,
+		Vector2i(2, 1)
+	)
+
+	var target_b := Unit.new(
+		"target_b",
+		"Alvo B",
+		Team.ALLIES,
+		Vector2i(3, 2)
+	)
+
+	var blocker := Unit.new(
+		"blocker",
+		"Goblin aliado",
+		Team.ENEMIES,
+		Vector2i(1, 0)
+	)
+
+	var fallen := Unit.new(
+		"fallen",
+		"Incapacitado",
+		Team.ALLIES,
+		Vector2i(0, 2)
+	)
+
+	fallen.take_damage(fallen.hp)
+
+	var test_units: Array[Unit] = [
+		actor,
+		target_a,
+		target_b,
+		blocker,
+		fallen
+	]
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		test_grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	var wait_count: int = 0
+	var stationary_attack: bool = false
+	var moving_attack: bool = false
+	var attacks_a: bool = false
+	var attacks_b: bool = false
+	var invalid_destination: bool = false
+	var invalid_target: bool = false
+	var fallen_destination: bool = false
+
+	for candidate in candidates:
+
+		var destination := candidate.get_destination()
+
+		if candidate.action_type == AIActionCandidate.ActionType.WAIT:
+			wait_count += 1
+
+		if candidate.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+
+			if candidate.requires_movement():
+				moving_attack = true
+			else:
+				stationary_attack = true
+
+			if candidate.target_id == target_a.id:
+				attacks_a = true
+
+			if candidate.target_id == target_b.id:
+				attacks_b = true
+
+			if candidate.target_id in [blocker.id, fallen.id]:
+				invalid_target = true
+
+		if destination in [
+			Vector2i(0, 1),
+			blocker.cell,
+			target_a.cell,
+			target_b.cell
+		]:
+			invalid_destination = true
+
+		if destination == fallen.cell:
+			fallen_destination = true
+
+	print("--- Geração de candidatos ---")
+	print("Total de candidatos: ", candidates.size())
+	print("Orientações de espera: ", wait_count)
+	print("Ataque sem movimento? ", stationary_attack)
+	print("Ataque após movimento? ", moving_attack)
+	print("Ataque contra alvo A? ", attacks_a)
+	print("Ataque contra alvo B? ", attacks_b)
+
+	print("--- Restrições ---")
+	print("Destino inválido? ", invalid_destination)
+	print("Alvo inválido? ", invalid_target)
+	print("Célula do incapacitado disponível? ", fallen_destination)
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("HP: ", actor.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	print(
+		"Orientação: ",
+		FacingSystem.Direction.keys()[actor.facing]
+	)
+
+	print("--- Movimento já consumido ---")
+
+	actor.has_moved = true
+
+	candidates = TacticalAI.generate_candidates(
+		actor,
+		test_grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Candidatos restantes: ", candidates.size())
+
+	var movement_generated: bool = false
+
+	for candidate in candidates:
+		if candidate.requires_movement():
+			movement_generated = true
+
+	print("Gerou movimento? ", movement_generated)
+
+	print("--- Ação já consumida ---")
+
+	actor.has_acted = true
+
+	candidates = TacticalAI.generate_candidates(
+		actor,
+		test_grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Candidatos restantes: ", candidates.size())
+
+func test_hypothetical_combat() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var attacker := Unit.new(
+		"attacker",
+		"Executor",
+		Team.ENEMIES,
+		Vector2i(0, 0)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	attacker.facing = FacingSystem.Direction.SOUTH
+	target.facing = FacingSystem.Direction.NORTH
+
+	var positions: Dictionary = {
+		"Frontal": Vector2i(2, 1),
+		"Lateral": Vector2i(1, 2),
+		"Retaguarda": Vector2i(2, 3)
+	}
+
+	print("--- Precisão hipotética ---")
+
+	for position_name in positions:
+
+		var origin: Vector2i = positions[position_name]
+
+		var chance := CombatGeometry.calculate_hit_chance_at(
+			attacker,
+			target,
+			origin,
+			target.cell,
+			target.facing,
+			Weapon.DamageType.PHYSICAL,
+			test_grid
+		)
+
+		print(position_name, ": ", chance)
+
+	print("--- Elevação hipotética ---")
+
+	test_grid.set_elevation(Vector2i(1, 2), 1)
+
+	print(
+		"Lateral elevada: ",
+		CombatGeometry.calculate_hit_chance_at(
+			attacker,
+			target,
+			Vector2i(1, 2),
+			target.cell,
+			target.facing,
+			Weapon.DamageType.PHYSICAL,
+			test_grid
+		)
+	)
+
+	print(
+		"Ataque mágico: ",
+		CombatGeometry.calculate_hit_chance_at(
+			attacker,
+			target,
+			Vector2i(1, 2),
+			target.cell,
+			target.facing,
+			Weapon.DamageType.MAGICAL,
+			test_grid
+		)
+	)
+
+	test_grid.set_elevation(Vector2i(1, 2), 0)
+
+	print("--- Contra-ataques hipotéticos ---")
+
+	for position_name in positions:
+
+		var origin: Vector2i = positions[position_name]
+
+		var attack_position := CombatGeometry.get_attack_position_at(
+			origin,
+			target.cell,
+			target.facing
+		)
+
+		print(
+			position_name, ": ",
+			CombatGeometry.is_counterattack_allowed_for_position(
+				attack_position
+			)
+		)
+
+	print("--- Precisão do contra-ataque ---")
+
+	print(
+		"Orientação original do executor: ",
+		CombatGeometry.calculate_hit_chance_at(
+			target,
+			attacker,
+			target.cell,
+			Vector2i(1, 2),
+			attacker.facing,
+			Weapon.DamageType.PHYSICAL,
+			test_grid
+		)
+	)
+
+	print(
+		"Orientação prevista após atacar: ",
+		CombatGeometry.calculate_hit_chance_at(
+			target,
+			attacker,
+			target.cell,
+			Vector2i(1, 2),
+			FacingSystem.Direction.EAST,
+			Weapon.DamageType.PHYSICAL,
+			test_grid
+		)
+	)
+
+	print("--- Compatibilidade ---")
+
+	var real_chance := CombatGeometry.calculate_hit_chance(
+		attacker,
+		target,
+		Weapon.DamageType.PHYSICAL,
+		test_grid
+	)
+
+	var simulated_chance := CombatGeometry.calculate_hit_chance_at(
+		attacker,
+		target,
+		attacker.cell,
+		target.cell,
+		target.facing,
+		Weapon.DamageType.PHYSICAL,
+		test_grid
+	)
+
+	print("Resultados equivalentes? ", real_chance == simulated_chance)
+
+	print("--- Preservação do estado ---")
+
+	print("Posição do executor: ", attacker.cell)
+	print("HP do executor: ", attacker.hp)
+	print("HP do defensor: ", target.hp)
+
+	print(
+		"Orientação do executor: ",
+		FacingSystem.Direction.keys()[attacker.facing]
+	)
+
+	print(
+		"Orientação do defensor: ",
+		FacingSystem.Direction.keys()[target.facing]
+	)
+
+	print("Movimento consumido? ", attacker.has_moved)
+	print("Ação consumida? ", attacker.has_acted)
+
+func test_combat_forecast() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var attacker := Unit.new(
+		"attacker",
+		"Executor",
+		Team.ENEMIES,
+		Vector2i(0, 0)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	attacker.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	target.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	attacker.facing = FacingSystem.Direction.SOUTH
+	target.facing = FacingSystem.Direction.NORTH
+
+	print("--- Ataque frontal ---")
+
+	var forecast := CombatForecastSystem.forecast_basic_attack(
+		attacker,
+		target,
+		Vector2i(2, 1),
+		FacingSystem.Direction.SOUTH,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print_combat_forecast(forecast)
+
+	print("--- Ataque lateral ---")
+
+	forecast = CombatForecastSystem.forecast_basic_attack(
+		attacker,
+		target,
+		Vector2i(1, 2),
+		FacingSystem.Direction.EAST,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print_combat_forecast(forecast)
+
+	print("--- Ataque pela retaguarda ---")
+
+	forecast = CombatForecastSystem.forecast_basic_attack(
+		attacker,
+		target,
+		Vector2i(2, 3),
+		FacingSystem.Direction.NORTH,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print_combat_forecast(forecast)
+
+	print("--- Alvo com 1 HP ---")
+
+	target.hp = 1
+
+	forecast = CombatForecastSystem.forecast_basic_attack(
+		attacker,
+		target,
+		Vector2i(1, 2),
+		FacingSystem.Direction.EAST,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print_combat_forecast(forecast)
+
+	print("--- Ataque fora do alcance ---")
+
+	forecast = CombatForecastSystem.forecast_basic_attack(
+		attacker,
+		target,
+		Vector2i(0, 0),
+		FacingSystem.Direction.EAST,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print("Previsão inválida? ", forecast == null)
+
+	print("--- Preservação do estado ---")
+	print("Posição do executor: ", attacker.cell)
+	print("HP do executor: ", attacker.hp)
+	print("HP do defensor: ", target.hp)
+	print("Movimento consumido? ", attacker.has_moved)
+	print("Ação consumida? ", attacker.has_acted)
+
+	print(
+		"Orientação do executor: ",
+		FacingSystem.Direction.keys()[attacker.facing]
+	)
+
+func test_tactical_ai_utility() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"executor",
+		"Executor",
+		Team.ENEMIES,
+		Vector2i(1, 2)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	actor.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	target.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	target.facing = FacingSystem.Direction.NORTH
+
+	var test_units: Array[Unit] = [
+		actor,
+		target
+	]
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		test_grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	print("--- Avaliação das decisões ofensivas ---")
+
+	for candidate in candidates:
+
+		if candidate.action_type != AIActionCandidate.ActionType.BASIC_ATTACK:
+			continue
+
+		if candidate.forecast == null:
+			continue
+
+		print(
+			"Destino: ", candidate.get_destination(),
+			" | Posição: ",
+			FacingSystem.AttackPosition.keys()[
+				candidate.forecast.attack_position
+			],
+			" | Custo: ", candidate.movement_cost,
+			" | Utilidade: %.2f" % candidate.score
+		)
+
+	print("--- Melhor decisão ---")
+
+	var best := TacticalAI.choose_best_candidate(candidates)
+
+	print_ai_candidate(best)
+
+	print("--- Defensor com 1 HP ---")
+
+	target.hp = 1
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	best = TacticalAI.choose_best_candidate(candidates)
+
+	print_ai_candidate(best)
+
+	print("--- Preservação do estado ---")
+
+	print("Posição: ", actor.cell)
+	print("HP do executor: ", actor.hp)
+	print("HP do defensor: ", target.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+
+	print("--- Alvo incapacitado após geração ---")
+
+	target.take_damage(target.hp)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	best = TacticalAI.choose_best_candidate(candidates)
+
+	print_ai_candidate(best)
+
+func test_ai_behavior_profiles() -> void:
+
+	var test_grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"executor",
+		"Executor",
+		Team.ENEMIES,
+		Vector2i(1, 2)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(2, 2)
+	)
+
+	actor.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	target.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	target.facing = FacingSystem.Direction.NORTH
+
+	var test_units: Array[Unit] = [
+		actor,
+		target
+	]
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		test_grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	var profiles: Array[AIBehaviorProfile] = [
+		load("res://data/ai_profiles/balanced.tres") as AIBehaviorProfile,
+		load("res://data/ai_profiles/aggressive.tres") as AIBehaviorProfile,
+		load("res://data/ai_profiles/cautious.tres") as AIBehaviorProfile,
+		load("res://data/ai_profiles/opportunist.tres") as AIBehaviorProfile,
+		load("res://data/ai_profiles/defensive.tres") as AIBehaviorProfile
+	]
+
+	print("--- Perfis comportamentais ---")
+
+	for profile in profiles:
+
+		if profile == null:
+			print("Perfil inválido!")
+			continue
+
+		actor.ai_profile = profile
+
+		TacticalAI.score_candidates(
+			actor,
+			candidates,
+			test_units,
+			test_grid,
+			COUNTERATTACK_CHANCE
+		)
+
+		var best := TacticalAI.choose_best_candidate(candidates)
+
+		print("--- ", profile.display_name, " ---")
+
+		print_ai_candidate(best)
+
+	print("--- Perfil padrão ---")
+
+	actor.ai_profile = null
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		test_grid,
+		COUNTERATTACK_CHANCE
+	)
+
+	var best := TacticalAI.choose_best_candidate(candidates)
+
+	print_ai_candidate(best)
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("HP: ", actor.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	
+func test_ai_approach() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(5, 4),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var wall := TerrainDatabase.get_terrain("wall")
+
+	for y in range(3):
+		grid.set_terrain(Vector2i(1, y), wall)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(0, 1)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(3, 1)
+	)
+
+	var ally := Unit.new(
+		"ally",
+		"Outro Goblin",
+		Team.ENEMIES,
+		Vector2i(1, 3)
+	)
+
+	var test_units: Array[Unit] = [
+		actor,
+		target,
+		ally
+	]
+
+	var costs := AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("--- Aproximação estratégica ---")
+	print("Custo da origem: ", costs.get(actor.cell, -1))
+	print("Custo após desvio: ", costs.get(Vector2i(0, 2), -1))
+	print("Posição de ataque: ", costs.get(Vector2i(2, 1), -1))
+	print("Custo da parede: ", costs.get(Vector2i(1, 1), -1))
+	print("Custo da célula inimiga: ", costs.get(target.cell, -1))
+
+	print("--- Passagem por aliados ---")
+	print("Custo da célula aliada: ", costs.get(ally.cell, -1))
+	print("Aliado é destino válido? ",
+		MovementSystem.can_end_movement(
+			actor,
+			ally.cell,
+			grid,
+			test_units
+		)
+	)
+
+	print("--- Rota bloqueada ---")
+	grid.set_terrain(Vector2i(0, 3), wall)
+
+	costs = AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Custo da origem: ", costs.get(actor.cell, -1))
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	print("HP do alvo: ", target.hp)
+
+func test_ai_approach_elevation() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(4, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(0, 0)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(3, 0)
+	)
+
+	var test_units: Array[Unit] = [actor, target]
+
+	grid.set_terrain(
+		Vector2i(1, 0),
+		TerrainDatabase.get_terrain("forest")
+	)
+
+	for x in range(1, 4):
+		grid.set_elevation(Vector2i(x, 0), 1)
+
+	print("--- Aproximação com subida ---")
+
+	var costs := AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Custo da origem: ", costs.get(actor.cell, -1))
+
+	print("--- Aproximação com descida ---")
+
+	grid.set_elevation(Vector2i(0, 0), 2)
+
+	costs = AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Custo da origem: ", costs.get(actor.cell, -1))
+
+	print("--- Elevação intransponível ---")
+
+	grid.set_elevation(Vector2i(0, 0), 3)
+
+	costs = AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Custo da origem: ", costs.get(actor.cell, -1))
+
+	print("--- Ausência de alvos ativos ---")
+	target.take_damage(target.hp)
+
+	costs = AIApproachSystem.calculate_approach_costs(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Campo vazio? ", costs.is_empty())
+
+func test_ai_strategic_movement() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(5, 4),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var wall := TerrainDatabase.get_terrain("wall")
+
+	for y in range(3):
+		grid.set_terrain(Vector2i(1, y), wall)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(0, 1)
+	)
+
+	var target := Unit.new(
+		"target",
+		"Defensor",
+		Team.ALLIES,
+		Vector2i(3, 1)
+	)
+
+	var test_units: Array[Unit] = [actor, target]
+	var profile := AIBehaviorProfile.new()
+
+	profile.movement_cost_weight = 0.25
+	profile.approach_weight = 1.0
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	print("--- Avaliação convencional ---")
+
+	var best := TacticalAI.choose_best_candidate(
+		candidates
+	)
+
+	print_ai_candidate(best)
+
+	TacticalAI.score_approach_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	print("--- Avaliação estratégica ---")
+
+	best = TacticalAI.choose_best_candidate(
+		candidates
+	)
+
+	print_ai_candidate(best)
+	print("Caminho: ", best.path)
+
+	print("--- Movimento contrário ao objetivo ---")
+
+	for candidate in candidates:
+		if candidate.get_destination() == Vector2i(0, 0):
+			print("Utilidade: %.2f" % candidate.score)
+			break
+
+	print("--- Objetivo inalcançável ---")
+
+	grid.set_terrain(Vector2i(0, 3), wall)
+
+	candidates = TacticalAI.generate_candidates(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	TacticalAI.score_approach_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	best = TacticalAI.choose_best_candidate(
+		candidates
+	)
+
+	print_ai_candidate(best)
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("HP: ", actor.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	
+
+func test_ai_immediate_threats() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(7, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(2, 2)
+	)
+
+	var fighter := Unit.new(
+		"fighter",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(2, 1)
+	)
+
+	var archer := Unit.new(
+		"archer",
+		"Archer",
+		Team.ALLIES,
+		Vector2i(5, 2)
+	)
+
+	var friendly := Unit.new(
+		"friendly",
+		"Outro Goblin",
+		Team.ENEMIES,
+		Vector2i(2, 3)
+	)
+
+	var neutral := Unit.new(
+		"neutral",
+		"Neutro",
+		Team.NEUTRAL,
+		Vector2i(1, 2)
+	)
+
+	fighter.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	archer.equipped_weapon = (
+		ItemDatabase.get_item("long_bow") as Weapon
+	)
+
+	var test_units: Array[Unit] = [
+		actor,
+		fighter,
+		archer,
+		friendly,
+		neutral
+	]
+
+	print("--- Ameaças na posição original ---")
+
+	var threats := AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total de ameaças: ", threats.size())
+
+	for threat in threats:
+		print("Ameaça: ", threat.unit_name)
+
+	print("--- Posições hipotéticas ---")
+
+	var positions: Array[Vector2i] = [
+		Vector2i(3, 2),
+		Vector2i(4, 2),
+		Vector2i(1, 3),
+		Vector2i(-1, 0)
+	]
+
+	for position in positions:
+		threats = AIThreatSystem.get_immediate_threats(
+			actor,
+			position,
+			grid,
+			test_units,
+			Team.ALLIES
+		)
+
+		print(position, " | Ameaças: ", threats.size())
+
+	print("--- Obstáculos ---")
+
+	grid.set_terrain(
+		Vector2i(4, 2),
+		TerrainDatabase.get_terrain("wall")
+	)
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Parede sem elevação: ", threats.size())
+
+	grid.set_elevation(Vector2i(4, 2), 2)
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Parede elevada: ", threats.size())
+
+	grid.set_terrain(
+		Vector2i(4, 2),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	grid.set_elevation(Vector2i(4, 2), 0)
+
+	print("--- Restrição de altura ---")
+
+	grid.set_elevation(actor.cell, 2)
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Fighter representa ameaça? ", threats.has(fighter))
+	print("Archer representa ameaça? ", threats.has(archer))
+
+	grid.set_elevation(actor.cell, 0)
+
+	print("--- Ações consumidas ---")
+
+	archer.has_acted = true
+	archer.has_moved = true
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Archer representa ameaça? ", threats.has(archer))
+
+	print("--- Restrição por status ---")
+
+	StatusSystem.apply_status(
+		fighter,
+		StatusDatabase.get_status("stun")
+	)
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Fighter representa ameaça? ", threats.has(fighter))
+	print("Total de ameaças: ", threats.size())
+
+	print("--- Unidade incapacitada ---")
+
+	archer.take_damage(archer.hp)
+
+	threats = AIThreatSystem.get_immediate_threats(
+		actor,
+		actor.cell,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Archer representa ameaça? ", threats.has(archer))
+	print("Total de ameaças: ", threats.size())
+
+	print("--- Preservação do estado ---")
+	print("Posição do Goblin: ", actor.cell)
+	print("HP do Goblin: ", actor.hp)
+	print("Orientação: ",
+		FacingSystem.Direction.keys()[actor.facing]
+	)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	print("Posição do Archer: ", archer.cell)
+	print("Ação do Archer permanece consumida? ", archer.has_acted)
+	
+func test_ai_potential_threats() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(7, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(2, 0)
+	)
+
+	var fighter := Unit.new(
+		"fighter",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(0, 0)
+	)
+
+	fighter.equipped_weapon = (
+		ItemDatabase.get_item("short_sword") as Weapon
+	)
+
+	var test_units: Array[Unit] = [actor, fighter]
+	var target_position := Vector2i(4, 0)
+
+	print("--- Ocupação convencional ---")
+
+	var movement := MovementSystem.calculate_reachable_cells(
+		fighter,
+		6,
+		grid,
+		test_units
+	)
+
+	print("Célula original do Goblin alcançável? ",
+		movement.is_reachable(actor.cell)
+	)
+
+	print("--- Ocupação hipotética ---")
+
+	var position_overrides: Dictionary[Unit, Vector2i] = {}
+	position_overrides[actor] = target_position
+
+	movement = MovementSystem.calculate_reachable_cells(
+		fighter,
+		6,
+		grid,
+		test_units,
+		position_overrides
+	)
+
+	print("Célula original do Goblin alcançável? ",
+		movement.is_reachable(actor.cell)
+	)
+	print("Posição hipotética alcançável? ",
+		movement.is_reachable(target_position)
+	)
+	print("Célula após o Goblin alcançável? ",
+		movement.is_reachable(Vector2i(5, 0))
+	)
+	print("Caminho até posição de ataque: ",
+		movement.get_path_to(Vector2i(3, 0))
+	)
+
+	print("--- Ameaça imediata ---")
+
+	var threats := AIThreatSystem.get_immediate_threats(
+		actor,
+		target_position,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total: ", threats.size())
+
+	print("--- Ameaça potencial ---")
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		target_position,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total: ", threats.size())
+
+	var attack_positions := AIThreatSystem.get_potential_attack_positions(
+		fighter,
+		actor,
+		target_position,
+		grid,
+		test_units
+	)
+
+	print("Posições de ataque: ", attack_positions)
+
+	print("--- Fora do alcance potencial ---")
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		Vector2i(5, 0),
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total: ", threats.size())
+
+	print("--- Obstáculo bloqueando aproximação ---")
+
+	grid.set_terrain(
+		Vector2i(1, 0),
+		TerrainDatabase.get_terrain("wall")
+	)
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		target_position,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total: ", threats.size())
+
+	grid.set_terrain(
+		Vector2i(1, 0),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	print("--- Flags de ação e movimento ---")
+
+	fighter.has_acted = true
+	fighter.has_moved = true
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		target_position,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Total: ", threats.size())
+
+	print("--- Adversário enraizado ---")
+
+	StatusSystem.apply_status(
+		fighter,
+		StatusDatabase.get_status("root")
+	)
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		target_position,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Ameaça após movimento: ", threats.size())
+
+	threats = AIThreatSystem.get_potential_threats(
+		actor,
+		Vector2i(1, 0),
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print("Ameaça sem movimento: ", threats.size())
+
+	print("--- Preservação do estado ---")
+	print("Posição do Goblin: ", actor.cell)
+	print("Posição do Fighter: ", fighter.cell)
+	print("HP do Goblin: ", actor.hp)
+	print("HP do Fighter: ", fighter.hp)
+	print("Ação do Fighter consumida? ", fighter.has_acted)
+	print("Movimento do Fighter consumido? ", fighter.has_moved)
+
+func test_ai_exposure_forecast() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(5, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(2, 0)
+	)
+
+	var fighter_a := Unit.new(
+		"fighter_a",
+		"Fighter A",
+		Team.ALLIES,
+		Vector2i(0, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	var fighter_b := Unit.new(
+		"fighter_b",
+		"Fighter B",
+		Team.ALLIES,
+		Vector2i(4, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	var test_units: Array[Unit] = [
+		actor,
+		fighter_a,
+		fighter_b
+	]
+
+	actor.facing = FacingSystem.Direction.WEST
+
+	print("--- Exposição com HP completo ---")
+
+	var forecast := AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Goblin com 6 HP ---")
+
+	actor.hp = 6
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Goblin com 4 HP ---")
+
+	actor.hp = 4
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Uma única ameaça ---")
+
+	actor.hp = 6
+
+	StatusSystem.apply_status(
+		fighter_b,
+		StatusDatabase.get_status("stun")
+	)
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Ausência de ameaças ---")
+
+	StatusSystem.apply_status(
+		fighter_a,
+		StatusDatabase.get_status("stun")
+	)
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Preservação do estado ---")
+	print("Posição do Goblin: ", actor.cell)
+	print("HP do Goblin: ", actor.hp)
+	print("Orientação: ",
+		FacingSystem.Direction.keys()[actor.facing]
+	)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+	print("Posição do Fighter A: ", fighter_a.cell)
+	print("Posição do Fighter B: ", fighter_b.cell)
+
+func test_ai_exposure_positions() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(5, 5),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(2, 2)
+	)
+
+	var fighter := Unit.new(
+		"fighter",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(1, 2),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	var test_units: Array[Unit] = [
+		actor,
+		fighter
+	]
+
+	var attack_positions := AIThreatSystem.get_potential_attack_positions(
+		fighter,
+		actor,
+		actor.cell,
+		grid,
+		test_units
+	)
+
+	print("--- Múltiplas posições de ataque ---")
+	print("Posições disponíveis: ", attack_positions)
+
+	print("--- Defensor orientado para WEST ---")
+
+	var forecast := AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		FacingSystem.Direction.WEST,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Defensor orientado para EAST ---")
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		FacingSystem.Direction.EAST,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Preservação da orientação ---")
+	print("Orientação real: ",
+		FacingSystem.Direction.keys()[actor.facing]
+	)
+
+func test_ai_exposure_scoring() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(7, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(4, 0)
+	)
+
+	var fighter := Unit.new(
+		"fighter",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(0, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	actor.hp = 4
+	actor.facing = FacingSystem.Direction.WEST
+
+	var test_units: Array[Unit] = [actor, fighter]
+
+	var profile := AIBehaviorProfile.new()
+
+	profile.movement_cost_weight = 0.25
+	profile.exposure_damage_weight = 1.0
+	profile.exposure_incapacitation_weight = 4.0
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	TacticalAI.score_approach_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	print("--- Sem avaliação de exposição ---")
+
+	var best := TacticalAI.choose_best_candidate(
+		candidates
+	)
+
+	print_ai_candidate(best)
+
+	TacticalAI.score_exposure_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	print("--- Avaliação das orientações de espera ---")
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.WAIT:
+			continue
+
+		print(
+			FacingSystem.Direction.keys()[candidate.final_facing],
+			" | Exposição: %.2f" % candidate.exposure_expected_damage,
+			" | Incapacitação: %.2f%%" % (
+				candidate.exposure_incapacitation_probability * 100.0
+			),
+			" | Utilidade: %.2f" % candidate.score
+		)
+
+	print("--- Melhor decisão após avaliar exposição ---")
+
+	best = TacticalAI.choose_best_candidate(
+		candidates
+	)
+
+	print_ai_candidate(best)
+
+	print("Dano por exposição: %.2f" % (
+		best.exposure_expected_damage
+	))
+
+	print("Chance de incapacitação: %.2f%%" % (
+		best.exposure_incapacitation_probability * 100.0
+	))
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("HP: ", actor.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)
+
+func test_ai_exposure_target_defeat() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(2, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(0, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	var target := Unit.new(
+		"target",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(1, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	actor.hp = 4
+	actor.facing = FacingSystem.Direction.EAST
+
+	target.hp = 1
+	target.facing = FacingSystem.Direction.WEST
+
+	var test_units: Array[Unit] = [actor, target]
+	var profile := AIBehaviorProfile.new()
+
+	profile.exposure_damage_weight = 1.0
+	profile.exposure_incapacitation_weight = 4.0
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	TacticalAI.score_exposure_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	print("--- Exposição sem atacar ---")
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.WAIT:
+			continue
+
+		if candidate.final_facing != FacingSystem.Direction.EAST:
+			continue
+
+		print("Dano esperado: %.3f" % (
+			candidate.exposure_expected_damage
+		))
+
+		print("Chance de incapacitação: %.2f%%" % (
+			candidate.exposure_incapacitation_probability * 100.0
+		))
+
+		print("Penalidade: %.2f" % candidate.exposure_penalty)
+
+	print("--- Exposição após atacar ---")
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.BASIC_ATTACK:
+			continue
+
+		print("Chance de eliminar ameaça: %.2f%%" % (
+			candidate.forecast.incapacitation_probability * 100.0
+		))
+
+		print("Dano esperado: %.3f" % (
+			candidate.exposure_expected_damage
+		))
+
+		print("Chance de incapacitação: %.2f%%" % (
+			candidate.exposure_incapacitation_probability * 100.0
+		))
+
+		print("Penalidade: %.2f" % candidate.exposure_penalty)
+
+	print("--- Preservação do estado ---")
+	print("HP do Goblin: ", actor.hp)
+	print("HP do alvo: ", target.hp)
+
+func test_ai_distributed_exposure() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(5, 3),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin A",
+		Team.ENEMIES,
+		Vector2i(1, 1)
+	)
+
+	var ally := Unit.new(
+		"ally",
+		"Goblin B",
+		Team.ENEMIES,
+		Vector2i(3, 1)
+	)
+
+	var fighter := Unit.new(
+		"fighter",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(2, 1),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	actor.hp = 4
+	actor.facing = FacingSystem.Direction.EAST
+
+	var test_units: Array[Unit] = [
+		actor,
+		ally,
+		fighter
+	]
+
+	StatusSystem.apply_status(
+		fighter,
+		StatusDatabase.get_status("root")
+	)
+
+	print("--- Exposição concentrada ---")
+
+	var forecast := AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Exposição distribuída ---")
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES,
+		true
+	)
+
+	print_exposure_forecast(forecast)
+
+	print("--- Aliado incapacitado ---")
+
+	ally.take_damage(ally.hp)
+
+	forecast = AIThreatSystem.forecast_exposure(
+		actor,
+		actor.cell,
+		actor.facing,
+		grid,
+		test_units,
+		Team.ALLIES,
+		true
+	)
+
+	print_exposure_forecast(forecast)
+
+func test_ai_approach_continuity() -> void:
+	var grid := BattleGrid.new(
+		Vector2i(7, 1),
+		TerrainDatabase.get_terrain("plain")
+	)
+
+	var actor := Unit.new(
+		"actor",
+		"Goblin",
+		Team.ENEMIES,
+		Vector2i(4, 0),
+		{
+			Unit.ATTRIBUTE_STR: 9
+		}
+	)
+
+	var target := Unit.new(
+		"target",
+		"Fighter",
+		Team.ALLIES,
+		Vector2i(1, 0)
+	)
+
+	var test_units: Array[Unit] = [actor, target]
+
+	var profile := AIBehaviorProfile.new()
+	profile.approach_weight = 1.0
+
+	var candidates := TacticalAI.generate_candidates(
+		actor,
+		grid,
+		test_units,
+		Team.ALLIES
+	)
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	TacticalAI.score_approach_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	print("--- Continuidade estratégica ---")
+
+	for candidate in candidates:
+		if candidate.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+			print("Ataque disponível: ", candidate.target_id)
+			print("Progresso do ataque: ", candidate.approach_progress)
+			print("Benefício do ataque: ", candidate.approach_utility)
+			break
+
+	print("--- Aproximação sem atacar ---")
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+			continue
+
+		if candidate.get_destination() == Vector2i(3, 0):
+			print("Progresso: ", candidate.approach_progress)
+			print("Utilidade estratégica: ", candidate.approach_utility)
+			break
+
+	print("--- Afastamento ---")
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+			continue
+
+		if candidate.get_destination() == Vector2i(5, 0):
+			print("Progresso: ", candidate.approach_progress)
+			print("Utilidade estratégica: ", candidate.approach_utility)
+			break
+
+	print("--- Unidade gravemente ferida ---")
+
+	actor.hp = 4
+
+	TacticalAI.score_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		50,
+		profile
+	)
+
+	TacticalAI.score_approach_candidates(
+		actor,
+		candidates,
+		test_units,
+		grid,
+		Team.ALLIES,
+		profile
+	)
+
+	for candidate in candidates:
+		if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+			continue
+
+		if candidate.get_destination() == Vector2i(5, 0):
+			print("Progresso: ", candidate.approach_progress)
+			print("Utilidade estratégica: %.2f" % candidate.approach_utility)
+			break
+
+	print("--- Preservação do estado ---")
+	print("Posição: ", actor.cell)
+	print("HP: ", actor.hp)
+	print("Movimento consumido? ", actor.has_moved)
+	print("Ação consumida? ", actor.has_acted)

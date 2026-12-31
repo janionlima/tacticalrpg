@@ -11,6 +11,7 @@
 [node name="Main" type="Node2D" unique_id=786545253]
 script = ExtResource("1_ig7tw")
 main_menu_scene_path = "uid://cfuuuntrtq1mk"
+use_tactical_ai = true
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=1590773394]
 
