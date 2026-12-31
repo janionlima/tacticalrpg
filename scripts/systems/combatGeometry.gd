@@ -16,6 +16,9 @@ const ELEVATED_RANGED_BONUS: int = 1
 const DEFAULT_MELEE_ELEVATION_LIMIT: int = 1
 const ELEVATION_ACCURACY_MODIFIER: int = 5
 
+const SIDE_ACCURACY_MODIFIER: int = 10
+const REAR_ACCURACY_MODIFIER: int = 20
+
 static func validate_basic_attack_geometry(
 	attacker: Unit,
 	origin: Vector2i,
@@ -207,6 +210,31 @@ static func get_elevation_accuracy_modifier(
 		
 	return 0
 
+static func get_position_accuracy_modifier(
+	attacker: Unit,
+	target: Unit,
+	damage_type: Weapon.DamageType
+) -> int:
+	if damage_type != Weapon.DamageType.PHYSICAL:
+		return 0
+	var attack_position := get_attack_position(
+		attacker,
+		target
+	)
+	match attack_position:
+		FacingSystem.AttackPosition.SIDE:
+			return SIDE_ACCURACY_MODIFIER
+		FacingSystem.AttackPosition.REAR:
+			return REAR_ACCURACY_MODIFIER
+	return 0
+	
+	match attack_position:
+		FacingSystem.AttackPosition.SIDE:
+			return SIDE_ACCURACY_MODIFIER
+		FacingSystem.AttackPosition.REAR:
+			return REAR_ACCURACY_MODIFIER
+	return 0
+
 static func calculate_hit_chance(
 	attacker: Unit,
 	target: Unit,
@@ -223,9 +251,46 @@ static func calculate_hit_chance(
 		)
 	)
 	
-	var total_modifier = additional_modifier + elevation_modifier
+	var position_modifier = get_position_accuracy_modifier(
+		attacker,
+		target,
+		damage_type
+	)
+	
+	var total_modifier = additional_modifier + elevation_modifier + position_modifier
 	
 	return attacker.get_hit_chance(
 		target,
 		total_modifier
 	)
+
+static func get_attack_position(
+	attacker: Unit,
+	target: Unit
+) -> FacingSystem.AttackPosition:
+	if attacker == null or target == null:
+		return FacingSystem.AttackPosition.NONE
+		
+	var target_direction := (
+		FacingSystem.get_direction_vector(
+			target.facing
+		)
+	)
+	return FacingSystem.get_attack_position(
+		attacker.cell,
+		target.cell,
+		target_direction
+	)
+
+static func is_counterattack_position_allowed(
+	attacker: Unit,
+	defender: Unit
+) -> bool:
+	var attack_position := get_attack_position(
+		attacker,
+		defender
+	)
+	return attack_position in [
+		FacingSystem.AttackPosition.FRONT,
+		FacingSystem.AttackPosition.SIDE
+	]

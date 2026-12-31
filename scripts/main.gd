@@ -276,9 +276,9 @@ func _ready() -> void:
 	units[3].learned_skills.append("poison_arrow")
 	
 	
-	#Area par testes
+	#Area para testes
 	
-	battle_grid.set_elevation(Vector2i(5,3), 2)
+	#battle_grid.set_elevation(Vector2i(5,3), 2)
 	battle_grid.set_elevation(Vector2i(5,5), 1)
 	
 	
@@ -2932,17 +2932,30 @@ func attack(attacker_index:int, target_index: int) -> void:
 	#Orientação do atacante
 	attacker.face_cell(target.cell)
 	
+	var counterattack_position_allowed = CombatGeometry.is_counterattack_position_allowed(
+		attacker,
+		target
+	)
+	
 	#Ataque inicial		
 	var attacker_result: AttackResult = resolve_attack_damage(attacker_index, target_index)
 	var defender_result: AttackResult = AttackResult.MISSED
 	
-	#Contra-ataque
+	# Contra-ataque
 	if is_unit_active(target_index) and can_attack(target, attacker):
-		if roll_to_counterattack():
+		if not counterattack_position_allowed:
+			print(
+				"[Contra-ataque] ", target.unit_name,
+				": impedido por ataque pela retaguarda!"
+			)
+		elif roll_to_counterattack():
 			counterattack_performed = true
-			message = target.unit_name + " realizou um contra-ataque!"
+			message = (target.unit_name + " realizou um contra-ataque!")
 			log_battle(message, Color.WHITE, true)
-			defender_result = resolve_counterattack_damage(target_index, attacker_index)			
+			defender_result = resolve_counterattack_damage(
+				target_index,
+				attacker_index
+			)
 	
 	#Ataque adicional por velocidade
 	if is_unit_active(attacker_index) and is_unit_active(target_index):

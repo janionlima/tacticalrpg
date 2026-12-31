@@ -8,6 +8,13 @@ enum Direction {
 	WEST
 }
 
+enum AttackPosition {
+	NONE,
+	FRONT,
+	SIDE,
+	REAR
+}
+
 static func get_direction_vector(
 	direction: Direction
 ) -> Vector2i:
@@ -112,3 +119,32 @@ static func get_movement_facing(
 		destination,
 		current_direction
 	)
+
+static func get_attack_position(
+	attacker_cell: Vector2i,
+	defender_cell: Vector2i,
+	defender_direction: Vector2i
+) -> AttackPosition:
+	var offset := attacker_cell - defender_cell
+	
+	if offset == Vector2i.ZERO:
+		return AttackPosition.NONE
+	
+	# Validação da direção cardinal
+	if absi(defender_direction.x) + absi(defender_direction.y) != 1:
+		return AttackPosition.NONE
+	
+	# Componente frontal
+	var forward := (offset.x * defender_direction.x + offset.y * defender_direction.y)
+	
+	# Componente lateral
+	var lateral := absi(
+		offset.x * defender_direction.y - offset.y * defender_direction.x)
+	
+	# Setores laterais, incluindo diagonais exatas
+	if absi(forward) <= lateral:
+		return AttackPosition.SIDE
+	if forward > 0:
+		return AttackPosition.FRONT
+	
+	return AttackPosition.REAR
