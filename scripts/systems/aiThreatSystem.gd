@@ -1,6 +1,8 @@
 class_name AIThreatSystem
 extends RefCounted
 
+class ThreatMovementCache:
+	var results: Dictionary[Unit, MovementSearchResult] = {}
 
 static func can_threaten_position(
 	attacker: Unit,
@@ -78,7 +80,8 @@ static func get_potential_attack_positions(
 	target_position: Vector2i,
 	battle_grid: BattleGrid,
 	units: Array[Unit],
-	position_overrides: Dictionary[Unit, Vector2i] = {}
+	position_overrides: Dictionary[Unit, Vector2i] = {},
+	movement_cache: ThreatMovementCache = null
 ) -> Array[Vector2i]:
 	var attack_positions: Array[Vector2i] = []
 	
@@ -122,17 +125,25 @@ static func get_potential_attack_positions(
 		return attack_positions
 		
 	
-	var simulated_positions: Dictionary[Unit, Vector2i] = {}
-	simulated_positions.assign(position_overrides)
-	simulated_positions[defender] = target_position
+	var movement_result: MovementSearchResult = null
 	
-	var movement_result := MovementSystem.calculate_reachable_cells(
-		attacker,
-		attacker.get_movement_range(),
-		battle_grid,
-		units,
-		simulated_positions
-	)
+	if movement_cache != null and movement_cache.results.has(attacker):
+		movement_result = movement_cache.results[attacker]
+	else:
+		var simulated_positions: Dictionary[Unit, Vector2i] = {}
+		simulated_positions.assign(position_overrides)
+		simulated_positions[defender] = target_position
+	
+		movement_result = MovementSystem.calculate_reachable_cells(
+			attacker,
+			attacker.get_movement_range(),
+			battle_grid,
+			units,
+			simulated_positions
+		)
+		
+		if movement_cache != null:
+			movement_cache.results[attacker] = movement_result
 	
 	for destination in movement_result.destinations:
 		if can_threaten_position(
@@ -259,7 +270,8 @@ static func forecast_exposure(
 	battle_grid: BattleGrid,
 	units: Array[Unit],
 	threat_team: int,
-	distribute_threats: bool = false
+	distribute_threats: bool = false,
+	movement_cache: ThreatMovementCache = null
 ) -> AIExposureForecast:
 	if defender == null or battle_grid == null:
 		return null
@@ -283,6 +295,8 @@ static func forecast_exposure(
 	
 	var processed_attackers: Array[Unit] = []
 	
+	var initial_overrides: Dictionary[Unit, Vector2i] = {}
+	
 	for attacker in units:
 		if attacker == null or attacker == defender:
 			continue
@@ -298,7 +312,9 @@ static func forecast_exposure(
 			defender,
 			position,
 			battle_grid,
-			units
+			units,
+			initial_overrides,
+			movement_cache
 		)
 		
 		if attack_positions.is_empty():
@@ -339,7 +355,8 @@ static func forecast_exposure(
 					defender,
 					position,
 					battle_grid,
-					units
+					units,
+					movement_cache
 				)
 			)
 			hit_probability *= selection_probability
@@ -370,7 +387,8 @@ static func estimate_target_selection_probability(
 	defender: Unit,
 	defender_position: Vector2i,
 	battle_grid: BattleGrid,
-	units: Array[Unit]
+	units: Array[Unit],
+	movement_cache: ThreatMovementCache = null
 ) -> float:
 	var target_count: int = 1
 	
@@ -396,7 +414,8 @@ static func estimate_target_selection_probability(
 			alternative.cell,
 			battle_grid,
 			units,
-			position_overrides
+			position_overrides,
+			movement_cache
 		)
 		
 		if not attack_positions.is_empty():

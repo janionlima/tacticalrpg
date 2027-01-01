@@ -195,6 +195,10 @@ var battle_supplies: Inventory = Inventory.new(8, true)
 @export_file("*.tscn") var main_menu_scene_path: String = ""
 @export var use_tactical_ai: bool = false
 
+@export var debug_ai_decisions: bool = true
+@export var debug_ai_performance:bool = true
+@export var use_ai_threat_search_cache: bool = true
+
 func _draw() -> void:
 	if battle_grid == null:
 		return
@@ -300,6 +304,7 @@ func _ready() -> void:
 	
 	#inicio do jogo
 	initialize_ai_profiles()
+	
 	start_turn(Team.ALLIES)
 
 func _input(event: InputEvent) -> void:
@@ -2388,6 +2393,67 @@ func print_exposure_forecast(
 			forecast.best_attack_positions[attacker_id]
 		)
 
+func print_tactical_ai_decision(
+	enemy: Unit,
+	best: AIActionCandidate,
+	candidates: Array[AIActionCandidate]
+) -> void:
+	if best == null:
+		return
+		
+	if best.action_type == AIActionCandidate.ActionType.WAIT:
+		var offensive_candidates: Array[AIActionCandidate] = []
+		
+		for candidate in candidates:
+			if candidate == null:
+				continue
+				
+			if candidate.action_type != AIActionCandidate.ActionType.BASIC_ATTACK:
+				continue
+				
+			if candidate.score == -INF:
+				continue
+				
+			offensive_candidates.append(candidate)
+			
+		var best_attack := TacticalAI.choose_best_candidate(
+			offensive_candidates
+		)
+		
+		if best_attack != null:
+			print("--- Melhor ataque descartado ---")
+			print_ai_candidate(best_attack)
+			print(
+				"Utilidade de aguardar: %.2f" % best.score
+			)
+			
+	var profile := TacticalAI.resolve_profile(enemy)
+	
+	print("================================")
+	print("[Utility AI] ", enemy.unit_name)
+	print("Perfil: ", profile.display_name)
+	print("Candidatos avaliados: ", candidates.size())
+	print(
+		"Ação escolhida: ",
+		AIActionCandidate.ActionType.keys()[best.action_type]
+	)
+	print_ai_candidate(best)
+	print("Dano esperado por exposição: %.2f" % (
+		best.exposure_expected_damage
+	))
+	print("Risco de incapacitação por exposição: %.2f%%" % (
+		best.exposure_incapacitation_probability * 100.0
+	))
+	print("Penalidade por exposição: %.2f" % (
+		best.exposure_penalty
+	))
+	print("Utilidade sem exposição: %.2f" % (
+		best.score + best.exposure_penalty
+	))
+	print("Progresso estratégico: ", best.approach_progress)
+	print("Utilidade estratégica: %.2f" % best.approach_utility)
+	print("================================")
+
 func update_unit_info(unit_index: int = -1):
 	var index_to_display = selected_unit_index if unit_index == -1 else unit_index
 	
@@ -2715,7 +2781,13 @@ func start_turn(team: Team) -> void:
 	queue_redraw()
 	
 	if current_turn_team == Team.ENEMIES:
+		var enemy_turn_start := Time.get_ticks_usec()
 		run_enemy_turn()
+		if debug_ai_performance:
+			print(
+				"[AI PERF] Turno inimigo completo: %.3f ms" %
+				get_ai_elapsed_ms(enemy_turn_start)
+			)
 
 func initialize_ai_profiles() -> void:
 	for unit in units:
@@ -2879,15 +2951,23 @@ func execute_tactical_enemy_turn(
 	if not enemy.is_active() or enemy.has_acted:
 		return false
 		
-	# Geração das decisões.
+	var total_start := Time.get_ticks_usec()
+	var phase_start := Time.get_ticks_usec()
+	var initial_search_count := MovementSystem.debug_search_count
+	var diagnostic_ms: float = 0.0
+	
+	# 1. Geração das decisões.
 	var candidates := TacticalAI.generate_candidates(
 		enemy,
 		battle_grid,
 		units,
 		Team.ALLIES
 	)
+	var generation_ms := get_ai_elapsed_ms(phase_start)
 	
-	# Avaliação das decisões.
+	# 2. Avaliação ofensiva.
+	phase_start = Time.get_ticks_usec()
+	
 	TacticalAI.score_candidates(
 		enemy,
 		candidates,
@@ -2895,6 +2975,11 @@ func execute_tactical_enemy_turn(
 		battle_grid,
 		COUNTERATTACK_CHANCE
 	)
+	
+	var offensive_ms := get_ai_elapsed_ms(phase_start)
+	
+	# 3. Aproximação estratégica.
+	phase_start = Time.get_ticks_usec()
 	
 	TacticalAI.score_approach_candidates(
 		enemy,
@@ -2905,11 +2990,28 @@ func execute_tactical_enemy_turn(
 		TacticalAI.resolve_profile(enemy)
 	)
 	
-	var best_without_exposure := TacticalAI.choose_best_candidate(candidates)
+	var approach_ms := get_ai_elapsed_ms(phase_start)
 	
-	if best_without_exposure != null:
-		print("--- Melhor decisão antes da exposição ---")
-		print_ai_candidate(best_without_exposure)
+	# Diagnóstico anterior à avaliação de exposição.
+	phase_start = Time.get_ticks_usec()
+	
+	var best_without_exposure: AIActionCandidate = null
+	
+	if debug_ai_decisions:
+		best_without_exposure = TacticalAI.choose_best_candidate(
+			candidates
+		)
+		
+		if best_without_exposure != null:
+			print("--- Melhor decisão antes da exposição ---")
+			print_ai_candidate(best_without_exposure)
+			
+	diagnostic_ms += get_ai_elapsed_ms(phase_start)
+	
+	# 4. Avaliação da exposição.
+	phase_start = Time.get_ticks_usec()
+	
+	var exposure_search_start := MovementSystem.debug_search_count
 	
 	TacticalAI.score_exposure_candidates(
 		enemy,
@@ -2917,121 +3019,120 @@ func execute_tactical_enemy_turn(
 		units,
 		battle_grid,
 		Team.ALLIES,
-		TacticalAI.resolve_profile(enemy)
+		TacticalAI.resolve_profile(enemy),
+		use_ai_threat_search_cache
 	)
 	
-	if best_without_exposure != null:
+	var exposure_ms := get_ai_elapsed_ms(phase_start)
+	
+	var exposure_searches := (
+		MovementSystem.debug_search_count
+		- exposure_search_start
+	)
+	
+	# Diagnóstico posterior à avaliação de exposição.
+	phase_start = Time.get_ticks_usec()
+	
+	if debug_ai_decisions and best_without_exposure != null:
 		print("--- Decisão anterior após avaliar exposição ---")
 		print_ai_candidate(best_without_exposure)
+		
 		print("Dano por exposição: %.2f" % (
 			best_without_exposure.exposure_expected_damage
 		))
+		
 		print("Risco de incapacitação: %.2f%%" % (
 			best_without_exposure.exposure_incapacitation_probability
 			* 100.0
 		))
+		
 		print("Penalidade: %.2f" % (
 			best_without_exposure.exposure_penalty
 		))
-	
-	# Verificação de oportunidades ofensivas.
-	var has_attack_candidate: bool = false
-	for candidate in candidates:
-		if candidate == null or candidate.score == -INF:
-			continue
-		if candidate.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
-			has_attack_candidate = true
-			break
+		
+	if debug_ai_decisions:
+		var has_attack_candidate: bool = false
+		
+		for candidate in candidates:
+			if candidate == null or candidate.score == -INF:
+				continue
+				
+			if candidate.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+				has_attack_candidate = true
+				break
+				
+		if not has_attack_candidate and enemy.can_perform_basic_attack():
+			print(
+				"[IA] ", enemy.unit_name,
+				": sem oportunidade ofensiva imediata."
+			)
+			print("[IA] Avaliando aproximação estratégica.")
 			
-	# Fallback temporário para a IA anterior.
-	if not has_attack_candidate and enemy.can_perform_basic_attack():
-		print(
-			"[IA] ", enemy.unit_name,
-			": sem oportunidade ofensiva imediata."
-		)
-		print("[IA] Avaliando aproximação estratégica.")
-
-	# Seleção da melhor decisão.
-	var best := TacticalAI.choose_best_candidate(
-		candidates
-	)
+	diagnostic_ms += get_ai_elapsed_ms(phase_start)
+	
+	# 5. Seleção da melhor decisão.
+	phase_start = Time.get_ticks_usec()
+	
+	var best := TacticalAI.choose_best_candidate(candidates)
+	
+	var selection_ms := get_ai_elapsed_ms(phase_start)
 	
 	if best == null:
+		if debug_ai_performance:
+			print("[AI PERF] ", enemy.unit_name, " | Sem decisão válida.")
 		return false
-	
-	if best.action_type == AIActionCandidate.ActionType.WAIT:
-		var offensive_candidates: Array[AIActionCandidate] = []
-		for candidate in candidates:
-			if candidate == null:
-				continue
-			if candidate.action_type != AIActionCandidate.ActionType.BASIC_ATTACK:
-				continue
-			if candidate.score == -INF:
-				continue
-			offensive_candidates.append(candidate)
-		var best_attack := TacticalAI.choose_best_candidate(
-			offensive_candidates
-		)
-		if best_attack != null:
-			print("--- Melhor ataque descartado ---")
-			print_ai_candidate(best_attack)
-			print(
-				"Utilidade de aguardar: %.2f" % best.score
-			)
-	
-	var profile := TacticalAI.resolve_profile(enemy)
-	print("================================")
-	print("[Utility AI] ", enemy.unit_name)
-	print("Perfil: ", profile.display_name)
-	print("Candidatos avaliados: ", candidates.size())
-	print(
-		"Ação escolhida: ",
-		AIActionCandidate.ActionType.keys()[best.action_type]
-	)
-	print("Destino: ", best.get_destination())
-	print("Alvo: ", best.target_id)
-	print("Utilidade: %.2f" % best.score)
-
-	if best.forecast != null:
-		print(
-			"Posição de ataque: ",
-			FacingSystem.AttackPosition.keys()[
-				best.forecast.attack_position
-			]
-		)
-		print(
-			"Dano esperado: %.2f" % (
-				best.forecast.expected_damage
-			)
-		)
-		print(
-			"Risco de dano: %.2f" % (
-				best.forecast.expected_counterattack_damage
-			)
-		)		
 		
-	print("Dano esperado por exposição: %.2f" % (
-		best.exposure_expected_damage
-	))
-	print("Risco de incapacitação por exposição: %.2f%%" % (
-		best.exposure_incapacitation_probability * 100.0
-	))
-	print("Penalidade por exposição: %.2f" % (
-		best.exposure_penalty
-	))	
-	print("Utilidade sem exposição: %.2f" % (
-		best.score + best.exposure_penalty
-	))
+	# Apresentação da decisão.
+	phase_start = Time.get_ticks_usec()
 	
-	print("Progresso estratégico: ", best.approach_progress)
-	print("Utilidade estratégica: %.2f" % best.approach_utility)	
+	if debug_ai_decisions:
+		print_tactical_ai_decision(
+			enemy,
+			best,
+			candidates
+		)
 		
-	print("================================")
+	diagnostic_ms += get_ai_elapsed_ms(phase_start)
 	
-	return execute_ai_candidate(
+	var planning_ms := get_ai_elapsed_ms(total_start)
+	
+	# 6. Execução da decisão.
+	phase_start = Time.get_ticks_usec()
+	
+	var executed := execute_ai_candidate(
 		enemy_index,
 		best
 	)
+	
+	var execution_ms := get_ai_elapsed_ms(phase_start)
+	
+	var total_ms := get_ai_elapsed_ms(total_start)
+	
+	var total_searches := (
+		MovementSystem.debug_search_count
+		- initial_search_count
+	)
+	
+	# 7. Relatório de desempenho.
+	if debug_ai_performance:
+		print("================================")
+		print("[AI PERF] ", enemy.unit_name)
+		print("Candidatos: ", candidates.size())
+		print("Geração: %.3f ms" % generation_ms)
+		print("Avaliação ofensiva: %.3f ms" % offensive_ms)
+		print("Aproximação: %.3f ms" % approach_ms)
+		print("Exposição: %.3f ms" % exposure_ms)
+		print("Seleção: %.3f ms" % selection_ms)
+		print("Diagnóstico: %.3f ms" % diagnostic_ms)
+		print("Planejamento: %.3f ms" % planning_ms)
+		print("Execução: %.3f ms" % execution_ms)
+		print("Tempo total: %.3f ms" % total_ms)
+		print("Buscas de movimentação: ", total_searches)
+		print("Buscas durante exposição: ", exposure_searches)
+		print("Executado? ", executed)
+		print("================================")
+		
+	return executed
 
 func run_enemy_turn() ->void:
 	if battle_ended:
@@ -3693,3 +3794,153 @@ func check_victory()-> void:
 		update_action_panel()
 		queue_redraw()
 	
+	
+func get_ai_elapsed_ms(start_usec: int) -> float:
+	return float(
+		Time.get_ticks_usec() - start_usec
+	) / 1000.0
+
+func build_ai_cache_test_candidates(
+	enemy: Unit
+) -> Array[AIActionCandidate]:
+	var candidates := TacticalAI.generate_candidates(
+		enemy,
+		battle_grid,
+		units,
+		Team.ALLIES
+	)
+	TacticalAI.score_candidates(
+		enemy,
+		candidates,
+		units,
+		battle_grid,
+		COUNTERATTACK_CHANCE
+	)
+	TacticalAI.score_approach_candidates(
+		enemy,
+		candidates,
+		units,
+		battle_grid,
+		Team.ALLIES,
+		TacticalAI.resolve_profile(enemy)
+	)
+	return candidates
+
+func test_ai_threat_search_cache() -> void:
+	print("--- Validação do cache de movimentação ---")
+
+	for enemy in units:
+		if enemy.team != Team.ENEMIES:
+			continue
+
+		if not enemy.is_active() or enemy.has_acted:
+			continue
+
+		var profile := TacticalAI.resolve_profile(enemy)
+
+		var original := build_ai_cache_test_candidates(enemy)
+		var optimized := build_ai_cache_test_candidates(enemy)
+
+		# Avaliação sem a nova otimização.
+		var search_start := MovementSystem.debug_search_count
+		var time_start := Time.get_ticks_usec()
+
+		TacticalAI.score_exposure_candidates(
+			enemy,
+			original,
+			units,
+			battle_grid,
+			Team.ALLIES,
+			profile,
+			false
+		)
+
+		var original_ms := get_ai_elapsed_ms(time_start)
+		var original_searches := (
+			MovementSystem.debug_search_count - search_start
+		)
+
+		# Avaliação com a nova otimização.
+		search_start = MovementSystem.debug_search_count
+		time_start = Time.get_ticks_usec()
+
+		TacticalAI.score_exposure_candidates(
+			enemy,
+			optimized,
+			units,
+			battle_grid,
+			Team.ALLIES,
+			profile,
+			true
+		)
+
+		var optimized_ms := get_ai_elapsed_ms(time_start)
+		var optimized_searches := (
+			MovementSystem.debug_search_count - search_start
+		)
+
+		# Comparação de todos os candidatos.
+		var equivalent := original.size() == optimized.size()
+		var differences: int = 0
+
+		if equivalent:
+			for i in range(original.size()):
+				var a := original[i]
+				var b := optimized[i]
+
+				if (
+					a.action_type != b.action_type
+					or a.target_id != b.target_id
+					or a.path != b.path
+					or a.final_facing != b.final_facing
+					or a.movement_cost != b.movement_cost
+					or a.score != b.score
+					or a.exposure_expected_damage != b.exposure_expected_damage
+					or a.exposure_incapacitation_probability != b.exposure_incapacitation_probability
+					or a.exposure_penalty != b.exposure_penalty
+				):
+					differences += 1
+
+			equivalent = differences == 0
+
+		var best_original := TacticalAI.choose_best_candidate(
+			original
+		)
+
+		var best_optimized := TacticalAI.choose_best_candidate(
+			optimized
+		)
+
+		var same_decision := (
+			original.find(best_original)
+			== optimized.find(best_optimized)
+		)
+
+		print("================================")
+		print("Unidade: ", enemy.unit_name)
+		print("Candidatos originais: ", original.size())
+		print("Candidatos otimizados: ", optimized.size())
+		print("Resultados equivalentes? ", equivalent)
+		print("Diferenças encontradas: ", differences)
+		print("Mesma decisão? ", same_decision)
+		print("Buscas sem cache novo: ", original_searches)
+		print("Buscas com cache novo: ", optimized_searches)
+		print("Tempo original: %.3f ms" % original_ms)
+		print("Tempo otimizado: %.3f ms" % optimized_ms)
+
+		if original_searches > 0:
+			var search_reduction := (
+				1.0 - float(optimized_searches)
+				/ float(original_searches)
+			) * 100.0
+
+			print("Redução de buscas: %.2f%%" % search_reduction)
+
+		if original_ms > 0.0:
+			var time_reduction := (
+				1.0 - optimized_ms / original_ms
+			) * 100.0
+
+			print("Redução de tempo: %.2f%%" % time_reduction)
+
+		print("================================")

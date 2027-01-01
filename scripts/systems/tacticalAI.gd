@@ -391,10 +391,13 @@ static func _get_cached_exposure(
 	battle_grid: BattleGrid,
 	target_team: int,
 	cache: Dictionary[String, AIExposureForecast],
+	movement_caches: Dictionary[String, AIThreatSystem.ThreatMovementCache],
+	reuse_movement_searches: bool,
 	excluded_target_id: String = ""
 ) -> AIExposureForecast:
 	var destination := candidate.get_destination()
 	
+	# Cache de previsão completa.
 	var cache_key := "%d:%d:%d:%s" % [
 		destination.x,
 		destination.y,
@@ -417,6 +420,24 @@ static func _get_cached_exposure(
 				
 		simulated_units.append(unit)
 		
+	# Cache de movimentação do cenário hipotético.
+	var movement_cache: AIThreatSystem.ThreatMovementCache = null
+	
+	if reuse_movement_searches:
+		var movement_cache_key := "%d:%d:%s" % [
+			destination.x,
+			destination.y,
+			excluded_target_id
+		]
+		
+		if not movement_caches.has(movement_cache_key):
+			movement_caches[movement_cache_key] = (
+				AIThreatSystem.ThreatMovementCache.new()
+			)
+			
+		movement_cache = movement_caches[movement_cache_key]
+		
+	# Previsão completa de exposição.
 	var forecast := AIThreatSystem.forecast_exposure(
 		actor,
 		destination,
@@ -424,10 +445,12 @@ static func _get_cached_exposure(
 		battle_grid,
 		simulated_units,
 		target_team,
-		true
+		true,
+		movement_cache
 	)
 	
 	cache[cache_key] = forecast
+	
 	return forecast
 
 static func score_exposure_candidates(
@@ -436,12 +459,14 @@ static func score_exposure_candidates(
 	units: Array[Unit],
 	battle_grid: BattleGrid,
 	target_team: int,
-	profile: AIBehaviorProfile
+	profile: AIBehaviorProfile,
+	reuse_movement_searches: bool = true
 ) -> void:
 	if actor == null or profile == null:
 		return
 		
 	var cache: Dictionary[String, AIExposureForecast] = {}
+	var movement_caches: Dictionary[String, AIThreatSystem.ThreatMovementCache] = {}
 	
 	var self_preservation_factor := calculate_self_preservation_factor(actor)
 	
@@ -462,7 +487,9 @@ static func score_exposure_candidates(
 			units,
 			battle_grid,
 			target_team,
-			cache
+			cache,
+			movement_caches,
+			reuse_movement_searches
 		)
 		
 		if exposure == null:
@@ -489,6 +516,8 @@ static func score_exposure_candidates(
 						battle_grid,
 						target_team,
 						cache,
+						movement_caches,
+						reuse_movement_searches,
 						candidate.target_id
 					)
 					

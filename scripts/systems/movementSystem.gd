@@ -6,6 +6,8 @@ const BLOCKED_COST: int = -1
 const MAX_ELEVATION_DIFFERENCE: int = 1
 const ASCENT_EXTRA_COST: int = 1
 
+static var debug_search_count: int = 0
+
 const DIRECTIONS: Array[Vector2i] = [
 	Vector2i(1, 0),
 	Vector2i(-1, 0),
@@ -149,6 +151,8 @@ static func calculate_reachable_cells(
 	units: Array[Unit],
 	position_overrides: Dictionary[Unit, Vector2i] = {}
 ) -> MovementSearchResult:
+	debug_search_count += 1
+	
 	var result := MovementSearchResult.new()
 	
 	if unit == null or grid == null:
