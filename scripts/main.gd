@@ -60,6 +60,7 @@ var current_action_mode:ActionMode = ActionMode.NONE
 var selected_skill_id: String = ""
 var selected_item_id: String = ""
 var pending_facing_skill_target: SkillTarget = null
+var pending_facing_item_target: Unit = null
 
 var hovered_cell = Vector2i(-1,-1)
 var selected_cell = Vector2i(-1,-1)
@@ -289,6 +290,7 @@ func _ready() -> void:
 	#StatusSystem.apply_status(units[5],stun,units[2])
 	
 	#Area para testes
+	test_defensive_facing()
 	
 	#battle_grid.set_elevation(Vector2i(5,3), 2)
 	#battle_grid.set_elevation(Vector2i(4,3), 2)
@@ -489,30 +491,47 @@ func _on_facing_selected(
 		
 	var unit := units[selected_unit_index]
 	var previous_facing := unit.facing
+	
 	unit.facing = direction
 	
-	# Ação Aguardar
-	if pending_facing_skill_target == null:
+	# Item utilizado no próprio executor.
+	if pending_facing_item_target != null:
+		var item_target := pending_facing_item_target
+		
+		if not execute_selected_item(item_target):
+			unit.facing = previous_facing
+			clear_action_selection()
+			return
+			
 		print(
 			unit.unit_name,
 			" escolheu a orientação ",
 			FacingSystem.Direction.keys()[unit.facing]
 		)
-		finish_wait_action(unit)
 		return
 		
-	# Habilidade autocentrada
-	var target := pending_facing_skill_target
-	if not execute_selected_skill(target):
-		# A habilidade não foi executada.
-		unit.facing = previous_facing
-		clear_action_selection()
+	# Habilidade autocentrada.
+	if pending_facing_skill_target != null:
+		var target := pending_facing_skill_target
+		
+		if not execute_selected_skill(target):
+			unit.facing = previous_facing
+			clear_action_selection()
+			return
+			
+		print(
+			unit.unit_name,
+			" escolheu a orientação ",
+			FacingSystem.Direction.keys()[unit.facing]
+		)
 		return
+	# Ação Aguardar.
 	print(
 		unit.unit_name,
 		" escolheu a orientação ",
 		FacingSystem.Direction.keys()[unit.facing]
 	)
+	finish_wait_action(unit)
 
 func initialize_battle_grid() -> void:
 	battle_grid = BattleGrid.new(
@@ -1203,12 +1222,14 @@ func get_status_color(status: StatusEffect) -> Color:
 			return Color.LIGHT_GRAY
 
 func begin_facing_selection(
-	target: SkillTarget = null
+	target: SkillTarget = null,
+	item_target: Unit = null
 ) -> void:
 	if not can_selected_unit_act():
 		return
 	
 	pending_facing_skill_target = target
+	pending_facing_item_target = item_target
 	
 	current_action_mode = ActionMode.FACING
 	
@@ -2022,14 +2043,55 @@ func execute_selected_skill(
 
 	return true
 
-func handle_item_target_selection(cell: Vector2i) -> void:
+func execute_selected_item(
+	target: Unit
+) -> bool:
+	if not can_selected_unit_act():
+		return false
+		
+	var user := units[selected_unit_index]
+	
+	var result := ItemSystem.execute_item(
+		user,
+		selected_item_id,
+		target,
+		battle_supplies,
+		battle_grid,
+		units
+	)
+	
+	if not result.was_executed():
+		log_battle(
+			get_item_use_error_message(
+				result.validation_result
+			),
+			Color.YELLOW,
+			true
+		)
+		return false
+		
+	print_item_execution_result(result)
+	award_item_experience(user, result)
+	
+	clear_action_selection()
+	update_unit_info()
+	update_action_panel()
+	check_game_over()
+	check_victory()
+	queue_redraw()
+	
+	return true
+
+func handle_item_target_selection(
+	cell: Vector2i
+) -> void:
 	if not can_selected_unit_act():
 		clear_action_selection()
 		return
 		
-	var user = units[selected_unit_index]
+	var user := units[selected_unit_index]
 	
-	var validation = ItemSystem.validate_item_use(
+	var validation := ItemSystem.validate_item_use(
 		user,
 		selected_item_id,
 		battle_supplies
@@ -2063,36 +2125,14 @@ func handle_item_target_selection(cell: Vector2i) -> void:
 		)
 		
 		if validation == ItemSystem.ItemUseResult.SUCCESS:
-			var result = ItemSystem.execute_item(
-				user,
-				selected_item_id,
-				target,
-				battle_supplies,
-				battle_grid,
-				units
-			)
-			
-			if not result.was_executed():
-				
-				log_battle(
-					get_item_use_error_message(
-						result.validation_result
-					),
-					Color.YELLOW,
-					true
-				)
+			# Item utilizado no próprio executor.
+			if target == user:
+				begin_facing_selection(null, target)
 				return
 				
-			print_item_execution_result(result)
-			award_item_experience(user, result)
-			clear_action_selection()
-			update_unit_info()
-			update_action_panel()
-			check_game_over()
-			check_victory()
-			queue_redraw()
+			# Item utilizado em outra unidade.
+			execute_selected_item(target)
 			return
-			
 		if (
 			failure == ItemSystem.ItemUseResult.INVALID_TARGET
 			or validation == ItemSystem.ItemUseResult.NO_EFFECT
@@ -2438,6 +2478,7 @@ func print_tactical_ai_decision(
 		AIActionCandidate.ActionType.keys()[best.action_type]
 	)
 	print_ai_candidate(best)
+	print("Orientação final: ", FacingSystem.Direction.keys()[best.final_facing])
 	print("Dano esperado por exposição: %.2f" % (
 		best.exposure_expected_damage
 	))
@@ -2572,7 +2613,9 @@ func clear_action_selection() -> void:
 	selected_skill_id = ""
 	selected_item_id = ""
 	movement_search_result = null
+	
 	pending_facing_skill_target = null
+	pending_facing_item_target = null
 	
 	skill_panel.hide()
 	item_panel.hide()
@@ -3074,7 +3117,25 @@ func execute_tactical_enemy_turn(
 	phase_start = Time.get_ticks_usec()
 	
 	var best := TacticalAI.choose_best_candidate(candidates)
-	
+
+	# Refinamento da orientação das ações passivas.
+	if best != null:
+		if (
+			best.action_type == AIActionCandidate.ActionType.WAIT
+			or best.action_type == AIActionCandidate.ActionType.MOVE
+		):
+			var pressures := TacticalAI.calculate_directional_pressure(
+				enemy,
+				best.get_destination(),
+				units,
+				Team.ALLIES
+			)
+			best = TacticalAI.choose_defensive_facing(
+				best,
+				candidates,
+				pressures
+			)
+			
 	var selection_ms := get_ai_elapsed_ms(phase_start)
 	
 	if best == null:
@@ -3944,3 +4005,149 @@ func test_ai_threat_search_cache() -> void:
 			print("Redução de tempo: %.2f%%" % time_reduction)
 
 		print("================================")
+
+func test_defensive_facing() -> void:
+	print("--- Orientação defensiva ---")
+
+	var origin := Vector2i(2, 2)
+	var candidates: Array[AIActionCandidate] = []
+
+	for direction in [
+		FacingSystem.Direction.NORTH,
+		FacingSystem.Direction.EAST,
+		FacingSystem.Direction.SOUTH,
+		FacingSystem.Direction.WEST
+	]:
+		var candidate := AIActionCandidate.new(
+			"defender",
+			AIActionCandidate.ActionType.WAIT,
+			origin,
+			[origin],
+			0,
+			direction
+		)
+
+		candidate.score = 0.0
+		candidates.append(candidate)
+
+	var selected := candidates[2]
+
+	var pressures: Dictionary[Vector2i, float] = {
+		Vector2i(2, 0): 5.0
+	}
+
+	print("--- Ameaça ao norte ---")
+
+	for candidate in candidates:
+		var facing_score := (
+			TacticalAI.calculate_defensive_facing_score(
+				origin,
+				candidate.final_facing,
+				pressures
+			)
+		)
+
+		print(
+			FacingSystem.Direction.keys()[candidate.final_facing],
+			": %.2f" % facing_score
+		)
+
+	var best := TacticalAI.choose_defensive_facing(
+		selected,
+		candidates,
+		pressures
+	)
+
+	print(
+		"Orientação escolhida: ",
+		FacingSystem.Direction.keys()[best.final_facing]
+	)
+
+	print("--- Ameaças em direções opostas ---")
+
+	pressures = {
+		Vector2i(0, 2): 2.0,
+		Vector2i(4, 2): 5.0
+	}
+
+	best = TacticalAI.choose_defensive_facing(
+		selected,
+		candidates,
+		pressures
+	)
+
+	print(
+		"Orientação escolhida: ",
+		FacingSystem.Direction.keys()[best.final_facing]
+	)
+
+	print("--- Prioridade da utilidade ---")
+
+	pressures = {
+		Vector2i(2, 0): 5.0
+	}
+
+	# Norte passa a ter uma utilidade inferior.
+	candidates[0].score = -1.0
+
+	best = TacticalAI.choose_defensive_facing(
+		selected,
+		candidates,
+		pressures
+	)
+
+	print(
+		"Orientação escolhida: ",
+		FacingSystem.Direction.keys()[best.final_facing]
+	)
+
+	print("Utilidade preservada? ", best.score == selected.score)
+
+	candidates[0].score = 0.0
+
+	print("--- Ausência de pressão direcional ---")
+
+	pressures.clear()
+
+	best = TacticalAI.choose_defensive_facing(
+		selected,
+		candidates,
+		pressures
+	)
+
+	print(
+		"Orientação preservada: ",
+		FacingSystem.Direction.keys()[best.final_facing]
+	)
+
+	print("--- Preservação de ações ofensivas ---")
+
+	var attack_candidate := AIActionCandidate.new(
+		"defender",
+		AIActionCandidate.ActionType.BASIC_ATTACK,
+		origin,
+		[origin],
+		0,
+		FacingSystem.Direction.WEST,
+		"target"
+	)
+
+	pressures = {
+		Vector2i(2, 0): 5.0
+	}
+
+	best = TacticalAI.choose_defensive_facing(
+		attack_candidate,
+		candidates,
+		pressures
+	)
+
+	print("Ataque preservado? ", best == attack_candidate)
+
+	print("--- Preservação do candidato original ---")
+	print(
+		"Orientação original: ",
+		FacingSystem.Direction.keys()[selected.final_facing]
+	)
+	print("Utilidade original: ", selected.score)
+	print("Destino original: ", selected.get_destination())

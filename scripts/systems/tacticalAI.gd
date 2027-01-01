@@ -562,3 +562,147 @@ static func calculate_self_preservation_factor(
 		0.25,
 		1.0
 	)
+
+static func calculate_directional_pressure(
+	actor: Unit,
+	position: Vector2i,
+	units: Array[Unit],
+	target_team: int
+) -> Dictionary[Vector2i, float]:
+	var pressures: Dictionary[Vector2i, float] = {}
+	
+	if actor == null:
+		return pressures
+		
+	for threat in units:
+		if threat == null or threat == actor:
+			continue
+			
+		if threat.team != target_team:
+			continue
+			
+		if not actor.is_enemy_of(threat):
+			continue
+			
+		if not threat.can_perform_basic_attack():
+			continue
+			
+		var damage := threat.calculate_attack_damage(actor)
+		
+		if damage <= 0:
+			continue
+			
+		var offset := threat.cell - position
+		
+		var distance := (
+			absi(offset.x) + absi(offset.y)
+		)
+		
+		if distance <= 0:
+			continue
+			
+		var pressure := (
+			float(damage) / float(distance)
+		)
+		
+		pressures[threat.cell] = (
+			float(pressures.get(threat.cell, 0.0))
+			+ pressure
+		)
+	return pressures
+
+static func calculate_defensive_facing_score(
+	position: Vector2i,
+	facing: FacingSystem.Direction,
+	pressures: Dictionary[Vector2i, float]
+) -> float:
+	var score: float = 0.0
+	
+	var direction := FacingSystem.get_direction_vector(
+		facing
+	)
+	
+	for threat_position in pressures:
+		var pressure: float = pressures[threat_position]
+		
+		var attack_position := FacingSystem.get_attack_position(
+			threat_position,
+			position,
+			direction
+		)
+		
+		match attack_position:
+			FacingSystem.AttackPosition.FRONT:
+				score += pressure
+			FacingSystem.AttackPosition.REAR:
+				score -= pressure
+	return score
+
+static func choose_defensive_facing(
+	selected: AIActionCandidate,
+	candidates: Array[AIActionCandidate],
+	pressures: Dictionary[Vector2i, float]
+) -> AIActionCandidate:
+	if selected == null:
+		return null
+		
+	if (
+		selected.action_type != AIActionCandidate.ActionType.WAIT
+		and selected.action_type != AIActionCandidate.ActionType.MOVE
+	):
+		return selected
+		
+	if selected.score == -INF:
+		return selected
+		
+	if pressures.is_empty():
+		return selected
+		
+	var best := selected
+	var best_facing_score := calculate_defensive_facing_score(
+		selected.get_destination(),
+		selected.final_facing,
+		pressures
+	)
+	
+	for candidate in candidates:
+		if candidate == null:
+			continue
+			
+		if candidate.actor_id != selected.actor_id:
+			continue
+			
+		if candidate.action_type != selected.action_type:
+			continue
+			
+		if candidate.origin != selected.origin:
+			continue
+			
+		if candidate.path != selected.path:
+			continue
+			
+		if candidate.target_id != selected.target_id:
+			continue
+			
+		if candidate.movement_cost != selected.movement_cost:
+			continue
+			
+		if candidate.score != selected.score:
+			continue
+			
+		if candidate.exposure_expected_damage != selected.exposure_expected_damage:
+			continue
+			
+		if candidate.exposure_incapacitation_probability != selected.exposure_incapacitation_probability:
+			continue
+			
+		var facing_score := calculate_defensive_facing_score(
+			candidate.get_destination(),
+			candidate.final_facing,
+			pressures
+		)
+		
+		if facing_score > best_facing_score:
+			best = candidate
+			best_facing_score = facing_score
+	return best
