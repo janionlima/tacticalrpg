@@ -9,4 +9,6 @@ incapacitation_weight = 14.0
 movement_cost_weight = 0.3
 approach_weight = 2.0
 exposure_damage_weight = 0.35
+retreat_hp_threshold = 0.45
+max_retreat_relief = 0.65
 metadata/_custom_type_script = "uid://bl14ec6hlabgk"

@@ -1,6 +1,6 @@
 # RPG Tático — Sistema de classes e progressão
 
-**Revisão:** 2.6 — 22/12/2026
+**Revisão:** 2.7 — 01/01/2027
 
 Este documento é a referência de design. A [arquitetura](arquitetura_rpg_tatico.md#10-classes-progressão-e-habilidades)
 descreve a implementação, a integração e os testes do protótipo.
@@ -277,7 +277,11 @@ garante a retenção após a promoção.
 | Double Strike | 3 | Dois golpes com arma; o segundo depende do primeiro. Usada por Aldric no teste. |
 | Life Drain | 5 | Dano mágico a um inimigo a 1–3 células; cura o executor em 50% do dano aplicado. Usada por Elara no teste. |
 | Flame Burst | 6 | Centro a até 3 células; área em losango de raio 1. A configuração permite atingir aliados e inimigos; disponível no Mage nível 1 no protótipo, sem domínio registrado. |
-| Revive | 6 | Resource para ressuscitar um aliado incapacitado a até 2 células; a descrição atual indica retorno com 50% do HP máximo. |
+| Revive | 6 | Ressuscitar aliado incapacitado a até 2 células, 50% do HP máximo; recuperação exige célula sem unidade ativa. |
+| Poison Arrow | 2 | Técnica com arco, alcance da arma; dano seguido de tentativa de Poison se o dano tiver sucesso. |
+| Purify | 3 | Magia de remoção de status negativos em aliado, 1–3 células. |
+| Sleep | 4 | Magia de sono em inimigo, 1–3 células. |
+| War Cry | 2 | Técnica autocentrada, aplica Empower e permite escolher orientação. |
 
 Essas entradas registram o catálogo do protótipo. A presença em uma
 classe de teste não aprova a distribuição definitiva na árvore.
@@ -290,45 +294,92 @@ descreve a composição do repertório e a validação de uso.
 
 ### 6.6. Efeitos de status e identidade das classes
 
-O sistema de habilidades deverá permitir que classes se diferenciem também
-por efeitos persistentes de suporte, controle, dano ou recuperação periódica.
-O funcionamento técnico e o estado de implementação são registrados na
-[arquitetura de status](arquitetura_rpg_tatico.md#108-sistema-de-efeitos-de-status-módulo-16).
+Efeitos persistentes de suporte, controle, dano, recuperação e expiração
+diferenciam funções táticas. O [sistema técnico e validações](arquitetura_rpg_tatico.md#108-sistema-de-efeitos-de-status-módulo-16)
+registram duração, processamento, armazenamento e integração. O módulo 16
+foi concluído no protótipo, sem estabelecer distribuição definitiva de
+habilidades pelas classes.
 
-**Direções de design adotadas para o módulo 16:**
+**Regras de design consolidadas para o status:**
 
-- Um status pode ser positivo, negativo ou neutro, temporário ou de duração
-  indeterminada (permanece até uma condição de remoção).
-- A reaplicação é configurada por status: ignorar, renovar a duração,
-  acumular intensidade até um limite ou prolongar a duração. O veneno
-  comum não deve intensificar o dano a cada nova aplicação; Silence pode
-  ignorar outra aplicação. Outros efeitos, como Slow ou reforços de força,
-  podem acumular intensidade. A configuração inicial de STACK usa duração
-  compartilhada e renovada; o comportamento será validado no módulo 16.
-- Cada efeito decide se permanece após a incapacitação. A regra padrão é
-  remover a maioria dos status; exceções poderão persistir, sem confundir
-  incapacitação com morte definitiva.
-- Prever consequências na expiração natural e condições de remoção
-  antecipada, em vez de limitar o catálogo a efeitos contínuos.
-- Manter nomes comuns quando adequados (Poison, Silence) e buscar
-  nomenclatura autoral para efeitos distintivos de outros jogos, sem perder
-  suas possibilidades mecânicas.
+- Natureza positiva, negativa ou neutra; duração em turnos da equipe
+  afetada ou indeterminada até remoção. Ações periódicas no início e
+  expiração no final; não descontar duração imediatamente na aplicação.
+- Reaplicação por efeito: IGNORE, REFRESH, STACK ou EXTEND. Poison comum
+  renova duração sem aumentar intensidade; efeitos acumuláveis compartilham
+  contador e renovam duração até limite de intensidade.
+- Status removíveis podem ter condição específica de remoção. Expiração
+  natural pode produzir efeito final, remoção precoce não. É importante
+  distinguir incapacitação reversível de morte definitiva.
+- A maioria dos efeitos é removida ao incapacitar; exceções configuráveis
+  permanecem armazenadas e ficam suspensas até recuperação. Efeitos
+  temporários de VIT/MAG não aumentam/reduzem HP/MP atuais nem máximos.
+- Técnica, magia e tipo de dano são conceitos distintos. Disarm impede
+  ataques e técnicas dependentes de arma; Fear permite deslocamento mas
+  não combate, sem retirada obrigatória. Sleep é mais duradouro que
+  Stun no protótipo e acaba cedo por dano físico positivo, não por
+  ataque de zero dano, magia ou dano indireto.
+- Fatal Omen incapacita ao fim da contagem; **não** causa morte definitiva.
+  Uma eventual morte direta requer aviso claro ao jogador e aprovação
+  separada. Manter nomes comuns quando adequados e dar nomes autorais
+  a efeitos distintivos.
 
-**Catálogo experimental de status** (definições carregadas e validadas;
-os efeitos em combate e vínculos com classes ainda não foram implementados):
+**Catálogo experimental de status (Resources atuais, parâmetros calibráveis)**
 
-| Status | Natureza | Duração | Reaplicação | Efeito pretendido |
+| Status | Natureza | Duração | Reaplicação | Comportamento |
 | --- | --- | --- | --- | --- |
-| Poison | Negativa | 3 turnos | REFRESH; 1 acumulação | Dano periódico, sem intensificar a cada reaplicação. |
-| Silence | Negativa | Indeterminada | IGNORE; 1 acumulação | Impedir habilidades mágicas. |
-| Empower | Positiva | 3 turnos | STACK; até 3 acumulações | Aumentar temporariamente a força. |
+| Poison | Negativa | 3 turnos | REFRESH | 3 HP de dano a cada início de turno. |
+| Regeneration | Positiva | 3 turnos | REFRESH | Recupera até 4 HP no início do turno. |
+| Empower | Positiva | 3 turnos | STACK (até 3) | +2 STR por stack; retorna ao normal após remoção. |
+| Silence | Negativa | Indeterminada | IGNORE | Impede magias, não técnicas, ataque ou movimento. |
+| Root | Negativa | 2 turnos | REFRESH | Impede movimento. |
+| Disarm | Negativa | 2 turnos | REFRESH | Impede ataque básico e habilidade dependente de arma. |
+| Fear | Negativa | 2 turnos | REFRESH | Só movimento, sem ataque/técnica/magia/item. |
+| Stun | Negativa | 1 turno | REFRESH | Impede as ações. |
+| Sleep | Negativa | 3 turnos | REFRESH | Impede as ações; cessa mediante dano físico positivo. |
+| Fatal Omen | Negativa | 3 turnos | IGNORE | Incapacita ao expirar naturalmente. |
 
-A intensidade do dano ou bônus, condições específicas de remoção,
-resistências, chance de aplicação e nomes finais de outros efeitos ainda
-precisam ser definidos. Poison Arrow, purificação, dissipação, Slow e
-efeitos retardados são exemplos de mecânicas candidatas, não habilidades
-definitivas de nenhuma classe. Nenhum novo desbloqueio ou domínio entra na
-árvore por esta revisão.
+Para efeitos sem STACK o limite atual é uma acumulação. Delayed Wound
+foi um efeito de teste de expiração, não um Resource permanente do
+catálogo. Resistências, imunidades, intensidade definitiva, possíveis
+variantes, chances de aplicação, categorias de habilidades e distribuição
+nas classes continuam abertos. Purify, Sleep, Poison Arrow e War Cry
+são exemplos do catálogo experimental, não concessões definitivas
+às classes.
+
+### 6.7. Identidade tática, posicionamento e consumíveis
+
+A [arquitetura de movimento e combate](arquitetura_rpg_tatico.md#44-movimentação-módulo-18)
+introduz terreno, caminho e elevação. Classes continuam definindo
+orçamento de movimento, acesso a armas e habilidades; o movimento
+especial (montado, aéreo, travessia de terrenos e deslocamento forçado)
+é matéria de design ainda não balanceada. Ataques físicos se beneficiam
+da altura e de lateral/retaguarda em precisão, não em dano geral;
+retaguarda impede reação. Magias não recebem esses bônus de precisão
+ou alcance por elevação; efeitos de área podem afetar unidades atrás
+de obstáculo a partir de centro válido. Direção e decisões de ataque
+são simétricas entre inimigos e aliados
+([regras detalhadas](arquitetura_rpg_tatico.md#88-orientação-das-unidades)).
+
+**Thief e linhas evolutivas:** Backstab, dano adicional por retaguarda,
+é direção de especialização de classe proposta pelo autor; o bônus
+de dano, nomes, custos e desbloqueio ainda não foram definidos.
+**Lancer e controle:** preservar a utilidade de deslocamento forçado
+sem torná-lo requisito de toda composição. A célula de aliado caído
+pode ser bloqueada por unidade ativa, impedindo ressurreição; o
+limite de três turnos e a necessidade eventual de Lancer deverão
+ser avaliados em playtest, não modificados preventivamente.
+**Suporte:** consumíveis compartilhados acessíveis às unidades elegíveis
+permitem recuperar HP/MP, remover veneno ou ressuscitar sem gastar
+MP, mas usando ação e estoque escasso. O [catálogo de itens e reserva](arquitetura_rpg_tatico.md#9a-inventário-coletivo-e-suprimentos)
+fica na arquitetura. Não substitui automaticamente Priest ou suas
+evoluções; capacidade, eficácia e distribuição de habilidades
+devem calibrar identidade e valor de suporte.
+
+Nenhuma rota, promoção, nível de domínio ou nova classe foi definida
+nessa conversa técnica. Perfis comportamentais da IA são distintos
+de classes e não afetam a árvore evolutiva.
+
 
 ## 7. Experiência em combate
 
@@ -344,6 +395,19 @@ malsucedidas. Cada valor da tabela é o **total** pelo resultado obtido.
 | Habilidade ofensiva válida, unitária ou em área | 20 XP | 15 XP | 30 XP |
 | Cura efetiva de aliado ou do executor | 20 XP | — | — |
 | Ressurreição de aliado | 20 XP para quem ressuscita a unidade | — | — |
+| Skill de aplicar/remover status elegível | 20 XP | 15 XP se tentativa válida sem efeito | — |
+| Consumível útil (cura HP/MP, remoção elegível, ressurreição) | 20 XP | 0 XP | — |
+
+Aplicação de status positivos a aliado/executor ou negativos a inimigo
+é elegível; remoção de negativos de aliado/executor ou positivos de
+inimigo também. Aplicação/remoção prejudicial, neutra ou inválida não
+remunera; falha válida (ex.: aplicação não efetivada ou tentativa de
+purificação elegível sem efeito) pode render 15 XP por habilidade.
+Dano e cura periódicos ou consequência de expiração não geram XP
+adicional. Consumíveis dão 20 apenas por resultado útil executado;
+uso previsivelmente sem efeito é recusado sem gastar estoque ou ação.
+Purify removendo Poison e preservando Empower rendeu 20 XP; cristal
+revivendo aliado e Potion autocentrada também renderam 20.
 
 Nos ataques, sucesso exige dano. Habilidades remuneram uma única vez
 por conjuração, pelo melhor resultado elegível: múltiplos acertos ou
@@ -358,8 +422,7 @@ continua pendente.
 
 ### 7.2. Balanceamento em aberto
 
-- Definir recompensas para outros efeitos de suporte, consumíveis, proteção, interceptação, reparos, objetivos e reações.
-- Para status, a proposta em avaliação é 20 XP ao aplicar buff elegível em aliado ou debuff em inimigo, 15 XP em tentativa válida malsucedida e nenhum XP adicional por dano ou cura periódicos. Não integra a tabela vigente até implementação e validação; a recompensa continua vinculada à conjuração, não a cada turno.
+- Definir recompensas para outros efeitos de suporte, proteção, interceptação, reparos, objetivos e reações. Status e consumíveis já têm os valores experimentais da §7.1; calibrar para preservar paridade entre ataque e suporte.
 - Avaliar o balanceamento das recompensas vigentes e definir críticos, invocações e falhas de suporte não cobertas pelos testes.
 - Evitar ganhos por inatividade ou ações sem benefício, preservando estratégias defensivas legítimas.
 - Avaliar diferenças de nível, dificuldade e ritmo de progressão por batalha.
@@ -408,7 +471,9 @@ A introdução das raças está prevista para uma etapa futura do projeto. Ainda
 - [ ] Calibrar o ritmo da campanha, a curva e as recompensas em aberto (§7.2).
 - [ ] Balancear movimento, poder, permissões e crescimento por classe.
 - [ ] Completar o catálogo de habilidades e definir limites de habilidades equipadas.
-- [ ] Definir os efeitos de status definitivos, seus parâmetros, condições de remoção, vínculos com classes e recompensas de XP; manter os exemplos de protótipo separados das atribuições aprovadas (§6.6).
+- [ ] Definir catálogo definitivo de status, parâmetros e vínculos de classe; balancear recompensas atuais (§6.6–7.2), resistências e imunidades.
+- [ ] Especificar especialização Backstab e vantagens de movimentação por classe; testar se ressurreição com bloqueio ativo exige deslocamento forçado e se a janela de três turnos é adequada (§6.7).
+- [ ] Balancear valor tático da reserva compartilhada frente a habilidades de suporte.
 - [ ] Definir transições entre unidades montadas, aéreas e de infantaria.
 - [ ] Definir regras específicas de classe para invocações, metamorfose, reações e deslocamento forçado.
 - [ ] Definir integridade, destruição, reparação e construção de estruturas e máquinas de guerra.
@@ -430,3 +495,4 @@ O [plano de implementação](arquitetura_rpg_tatico.md#13-plano-de-implementaç�
 - Markdown v2.4 — 16/12/2026: consolidação da promoção, domínio de habilidades, catálogo inicial e recompensas vigentes.
 - Markdown v2.5 — 19/12/2026: XP por conjuração e suporte validados; catálogo experimental de habilidades de protótipo sem novas atribuições definitivas.
 - Markdown v2.6 — 22/12/2026: direções de design e catálogo experimental de status, distinção entre efeitos pretendidos e infraestrutura validada, atualização de Flame Burst no protótipo e registro das questões em aberto de XP e atribuições por classe.
+- Markdown v2.7 — 01/01/2027: módulos 16–18 e decisões de combate/posicionamento até §19.8F4A, propostas de sobrevivência à parte; catálogo experimental e XP de status/consumíveis, implicações de classe, sem alterar a árvore ou atribuir novas habilidades definitivas.

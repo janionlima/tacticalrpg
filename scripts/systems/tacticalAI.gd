@@ -1,6 +1,8 @@
 class_name TacticalAI
 extends RefCounted
 
+const SAFETY_GOAL_HORIZON: int = 2
+
 static func choose_best_candidate(
 	candidates: Array[AIActionCandidate]
 ) -> AIActionCandidate:
@@ -263,6 +265,9 @@ static func score_candidates(
 	for candidate in candidates:
 		if candidate == null:
 			continue
+		
+		candidate.survival_relief = 0.0
+			
 		candidate.score = score_candidate(
 			actor,
 			candidate,
@@ -706,3 +711,604 @@ static func choose_defensive_facing(
 			best = candidate
 			best_facing_score = facing_score
 	return best
+
+static func find_best_wait_candidate(
+	candidates: Array[AIActionCandidate]
+) -> AIActionCandidate:
+	var wait_candidates: Array[AIActionCandidate] = []
+	
+	for candidate in candidates:
+		if candidate == null:
+			continue
+			
+		if candidate.score == -INF:
+			continue
+			
+		if candidate.action_type != AIActionCandidate.ActionType.WAIT:
+			continue
+			
+		wait_candidates.append(candidate)
+		
+	return choose_best_candidate(wait_candidates)
+
+static func evaluate_repositioning_candidates(
+	candidates: Array[AIActionCandidate]
+) -> void:
+	var best_wait := find_best_wait_candidate(candidates)
+	
+	for candidate in candidates:
+		if candidate == null:
+			continue
+			
+		candidate.reposition_intent = (
+			AIActionCandidate.RepositionIntent.NONE
+		)
+		candidate.repositioning_evaluated = false
+		candidate.exposure_damage_reduction = 0.0
+		candidate.exposure_incapacitation_reduction = 0.0
+		
+		if best_wait == null:
+			continue
+			
+		if candidate.score == -INF:
+			continue
+			
+		if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+			continue
+			
+		if not candidate.requires_movement():
+			continue
+			
+		if candidate.approach_progress > 0:
+			candidate.reposition_intent = (
+				AIActionCandidate.RepositionIntent.APPROACH
+			)
+		elif candidate.approach_progress < 0:
+			candidate.reposition_intent = (
+				AIActionCandidate.RepositionIntent.RETREAT
+			)
+		else:
+			candidate.reposition_intent = (
+				AIActionCandidate.RepositionIntent.REPOSITION
+			)
+			
+		candidate.exposure_damage_reduction = (
+			best_wait.exposure_expected_damage
+			- candidate.exposure_expected_damage
+		)
+		
+		candidate.exposure_incapacitation_reduction = (
+			best_wait.exposure_incapacitation_probability
+			- candidate.exposure_incapacitation_probability
+		)
+		
+		candidate.repositioning_evaluated = true
+
+static func calculate_survival_relief(
+	candidate: AIActionCandidate,
+	hp_ratio: float,
+	profile: AIBehaviorProfile
+) -> float:
+	if candidate == null or profile == null:
+		return 0.0
+		
+	if not is_finite(candidate.score):
+		return 0.0
+		
+	if not candidate.repositioning_evaluated:
+		return 0.0
+		
+	if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+		return 0.0
+		
+	if candidate.reposition_intent != AIActionCandidate.RepositionIntent.RETREAT:
+		return 0.0
+		
+	if candidate.approach_utility >= 0.0:
+		return 0.0
+		
+	var threshold := clampf(
+		profile.retreat_hp_threshold,
+		0.0,
+		1.0
+	)
+	
+	if threshold <= 0.0 or hp_ratio >= threshold:
+		return 0.0
+		
+	# Não flexibiliza retiradas que aumentem a exposição.
+	if (
+		candidate.exposure_damage_reduction < 0.0
+		or candidate.exposure_incapacitation_reduction < 0.0
+	):
+		return 0.0
+		
+	# Exige uma melhoria defensiva significativa.
+	if (
+		candidate.exposure_damage_reduction < 1.0
+		and candidate.exposure_incapacitation_reduction < 0.10
+	):
+		return 0.0
+		
+	var urgency := clampf(
+		(threshold - hp_ratio) / threshold,
+		0.0,
+		1.0
+	)
+	
+	var relief_fraction := (
+		urgency
+		* clampf(profile.max_retreat_relief, 0.0, 1.0)
+	)
+	
+	return -candidate.approach_utility * relief_fraction
+
+static func score_survival_candidates(
+	actor: Unit,
+	candidates: Array[AIActionCandidate],
+	profile: AIBehaviorProfile
+) -> void:
+	# Remove avaliações anteriores.
+	for candidate in candidates:
+		if candidate == null:
+			continue
+			
+		if is_finite(candidate.score):
+			candidate.score -= candidate.survival_relief
+			
+		candidate.survival_relief = 0.0
+		
+	if actor == null or profile == null:
+		return
+		
+	if not actor.is_active() or actor.max_hp <= 0:
+		return
+		
+	var hp_ratio := clampf(
+		float(actor.hp) / float(actor.max_hp),
+		0.0,
+		1.0
+	)
+	
+	for candidate in candidates:
+		if candidate == null:
+			continue
+			
+		candidate.survival_relief = calculate_survival_relief(
+			candidate,
+			hp_ratio,
+			profile
+		)
+		
+		if is_finite(candidate.score):
+			candidate.score += candidate.survival_relief
+
+static func infer_strategic_intent(
+	previous: AIUnitMemory.StrategicIntent,
+	candidate: AIActionCandidate,
+	has_non_wait_alternative: bool
+) -> AIUnitMemory.StrategicIntent:
+	if candidate == null or not is_finite(candidate.score):
+		return previous
+		
+	match candidate.action_type:
+		AIActionCandidate.ActionType.BASIC_ATTACK:
+			return AIUnitMemory.StrategicIntent.ENGAGE
+		AIActionCandidate.ActionType.MOVE:
+			if candidate.reposition_intent == AIActionCandidate.RepositionIntent.APPROACH:
+				return AIUnitMemory.StrategicIntent.ENGAGE
+			if candidate.repositioning_evaluated:
+				if (
+					candidate.exposure_damage_reduction >= 0.0
+					and candidate.exposure_incapacitation_reduction >= 0.0
+					and (
+						candidate.exposure_damage_reduction > 0.0
+						or candidate.exposure_incapacitation_reduction > 0.0
+					)
+				):
+					return AIUnitMemory.StrategicIntent.SEEK_SAFETY
+		AIActionCandidate.ActionType.WAIT:
+			if not has_non_wait_alternative:
+				return previous
+			if (
+				is_zero_approx(candidate.exposure_expected_damage)
+				and is_zero_approx(candidate.exposure_incapacitation_probability)
+			):
+				return AIUnitMemory.StrategicIntent.HOLD_POSITION
+	return previous
+
+static func is_meaningfully_safer(
+	candidate: AIActionCandidate,
+	reference: AIActionCandidate
+) -> bool:
+	if candidate == null or reference == null:
+		return false
+		
+	var damage_reduction := (
+		reference.exposure_expected_damage
+		- candidate.exposure_expected_damage
+	)
+	var risk_reduction := (
+		reference.exposure_incapacitation_probability
+		- candidate.exposure_incapacitation_probability
+	)
+	return (
+		damage_reduction >= 0.0
+		and risk_reduction >= 0.0
+		and (
+			damage_reduction >= 1.0
+			or risk_reduction >= 0.10
+		)
+	)
+
+static func plan_strategic_decision(
+	actor: Unit,
+	candidates: Array[AIActionCandidate],
+	profile: AIBehaviorProfile,
+	memory: AIUnitMemory,
+	turn_number: int
+) -> StrategicPlan:
+	var plan := StrategicPlan.new()
+	
+	if actor == null or not actor.is_active() or actor.has_acted:
+		return plan
+		
+	var valid: Array[AIActionCandidate] = []
+	var has_non_wait: bool = false
+	
+	for candidate in candidates:
+		if candidate == null or not is_finite(candidate.score):
+			continue
+			
+		if candidate.actor_id != actor.id or candidate.origin != actor.cell:
+			continue
+			
+		valid.append(candidate)
+		
+		if candidate.action_type != AIActionCandidate.ActionType.WAIT:
+			has_non_wait = true
+			
+	# Melhor decisão exclusivamente tática.
+	plan.baseline = choose_best_candidate(valid)
+	plan.selected = plan.baseline
+	
+	# Recupera a intenção estratégica recente.
+	var previous := AIUnitMemory.StrategicIntent.ENGAGE
+	
+	if (
+		memory != null
+		and memory.actor_id == actor.id
+		and memory.last_turn == turn_number - 1
+		and memory.last_turn > 0
+		and memory.strategic_intent_last_turn == memory.last_turn
+	):
+		previous = memory.strategic_intent
+		
+	plan.intent = infer_strategic_intent(
+		previous,
+		plan.baseline,
+		has_non_wait
+	)
+	
+	if plan.baseline == null or profile == null or actor.max_hp <= 0:
+		return plan
+		
+	# Avaliação da condição atual da unidade.
+	var threshold := clampf(
+		profile.retreat_hp_threshold,
+		0.0,
+		1.0
+	)
+	
+	var hp_ratio := clampf(
+		float(actor.hp) / float(actor.max_hp),
+		0.0,
+		1.0
+	)
+	
+	if threshold <= 0.0 or hp_ratio >= threshold:
+		return plan
+	
+	# Verifica a continuidade estratégica.
+	plan.continuing_safety = (
+		previous == AIUnitMemory.StrategicIntent.SEEK_SAFETY
+		or previous == AIUnitMemory.StrategicIntent.HOLD_POSITION
+	)
+	
+	var urgency := clampf(
+		(threshold - hp_ratio) / threshold,
+		0.0,
+		1.0
+	)
+	
+	var max_tolerance: float = (
+		1.0 if plan.continuing_safety else 0.5
+	)
+	
+	plan.tolerance = urgency * max_tolerance
+	var best_wait := find_best_wait_candidate(valid)
+	var safer_options: Array[AIActionCandidate] = []
+	
+	# Procura alternativas defensivas aceitáveis.
+	for candidate in valid:
+		if candidate.score < plan.baseline.score - plan.tolerance:
+			continue
+			
+		if candidate.action_type == AIActionCandidate.ActionType.MOVE:
+			if not candidate.repositioning_evaluated or not candidate.requires_movement():
+				continue
+				
+			if candidate.reposition_intent == AIActionCandidate.RepositionIntent.APPROACH:
+				continue
+				
+			if not is_meaningfully_safer(candidate, best_wait):
+				continue
+		elif candidate.action_type != AIActionCandidate.ActionType.WAIT:
+			continue
+			
+		if not is_meaningfully_safer(candidate, plan.baseline):
+			continue
+			
+		safer_options.append(candidate)
+		
+	var safer := choose_best_candidate(safer_options)
+	
+	if safer == null:
+		return plan
+		
+	# A alternativa defensiva passa a ser a decisão selecionada.
+	plan.selected = safer
+	plan.intent = AIUnitMemory.StrategicIntent.SEEK_SAFETY
+	if (
+		safer.action_type == AIActionCandidate.ActionType.WAIT
+		and is_zero_approx(safer.exposure_expected_damage)
+		and is_zero_approx(safer.exposure_incapacitation_probability)
+	):
+		plan.intent = AIUnitMemory.StrategicIntent.HOLD_POSITION
+	return plan
+
+static func choose_goal_step(
+	plan: StrategicPlan,
+	candidates: Array[AIActionCandidate],
+	goal_turns: Dictionary[Vector2i, int]
+) -> AIActionCandidate:
+	if plan == null:
+		return null
+		
+	var current := plan.selected
+	
+	if current == null or plan.baseline == null:
+		return current
+		
+	# Refinamento exclusivo da busca por segurança.
+	if plan.intent != AIUnitMemory.StrategicIntent.SEEK_SAFETY:
+		return current
+		
+	# Preserva uma oportunidade ofensiva já escolhida.
+	if current.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+		return current
+		
+	if plan.tolerance <= 0.0:
+		return current
+		
+	# Objetivo desconhecido ou já alcançado.
+	if goal_turns.get(current.origin, -1) <= 0:
+		return current
+		
+	var current_progress := (
+		AIStrategicRouteSystem.calculate_goal_progress(
+			current.origin,
+			current.get_destination(),
+			goal_turns
+		)
+	)
+	var alternatives: Array[AIActionCandidate] = []
+	
+	for candidate in candidates:
+		if candidate == null or not is_finite(candidate.score):
+			continue
+			
+		if candidate.actor_id != current.actor_id or candidate.origin != current.origin:
+			continue
+			
+		if candidate.action_type != AIActionCandidate.ActionType.MOVE:
+			continue
+			
+		if not candidate.requires_movement():
+			continue
+			
+		var progress := (
+			AIStrategicRouteSystem.calculate_goal_progress(
+				candidate.origin,
+				candidate.get_destination(),
+				goal_turns
+			)
+		)
+		
+		if progress <= 0 or progress <= current_progress:
+			continue
+			
+		# Preserva a margem da decisão tática original.
+		if candidate.score < plan.baseline.score - plan.tolerance:
+			continue
+			
+		# Não aceita aumento de exposição.
+		if candidate.exposure_expected_damage > current.exposure_expected_damage:
+			continue
+			
+		if candidate.exposure_incapacitation_probability > current.exposure_incapacitation_probability:
+			continue
+			
+		alternatives.append(candidate)
+		
+	var best := choose_best_candidate(alternatives)
+	
+	if best == null:
+		return current
+		
+	return best
+
+static func refine_safety_goal(
+	actor: Unit,
+	plan: StrategicPlan,
+	candidates: Array[AIActionCandidate],
+	memory: AIUnitMemory,
+	turn_number: int,
+	battle_grid: BattleGrid,
+	units: Array[Unit],
+	threat_team: int
+) -> void:
+	if plan == null:
+		return
+		
+	var current := plan.selected
+	
+	if actor == null or battle_grid == null or current == null:
+		return
+		
+	# Apenas unidades em estratégia de sobrevivência.
+	if plan.intent != AIUnitMemory.StrategicIntent.SEEK_SAFETY:
+		return
+		
+	if plan.tolerance <= 0.0:
+		return
+		
+	# Preserva decisões ofensivas.
+	if current.action_type == AIActionCandidate.ActionType.BASIC_ATTACK:
+		return
+		
+	if actor.has_moved or actor.has_acted or not actor.can_perform_movement():
+		plan.goal_status = "MOVEMENT_UNAVAILABLE"
+		return
+		
+	# A decisão atual já proporciona segurança imediata.
+	if (
+		is_zero_approx(current.exposure_expected_damage)
+		and is_zero_approx(current.exposure_incapacitation_probability)
+	):
+		plan.goal_status = "SAFE_THIS_TURN"
+		return
+		
+	var goal_turns: Dictionary[Vector2i, int] = {}
+	
+	# 1. Reavaliação do objetivo anterior.
+	if (
+		memory != null
+		and memory.actor_id == actor.id
+		and memory.has_safety_goal
+		and memory.last_turn == turn_number - 1
+		and memory.safety_goal_last_turn == memory.last_turn
+		and memory.strategic_intent == AIUnitMemory.StrategicIntent.SEEK_SAFETY
+		and memory.safety_goal != actor.cell
+	):
+		var old_goal := memory.safety_goal
+		
+		if MovementSystem.can_end_movement(
+			actor,
+			old_goal,
+			battle_grid,
+			units
+		):
+			var threats := AIThreatSystem.get_potential_threats(
+				actor,
+				old_goal,
+				battle_grid,
+				units,
+				threat_team
+			)
+			
+			if threats.is_empty():
+				goal_turns = AIStrategicRouteSystem.calculate_goal_turns(
+					actor,
+					old_goal,
+					battle_grid,
+					units,
+					SAFETY_GOAL_HORIZON
+				)
+				
+				if goal_turns.get(actor.cell, -1) > 0:
+					plan.safety_goal = old_goal
+					plan.has_safety_goal = true
+					plan.goal_reused = true
+	# 2. Procura de um novo objetivo.
+	if not plan.has_safety_goal:
+		var routes := AIStrategicRouteSystem.calculate_routes(
+			actor,
+			battle_grid,
+			units,
+			SAFETY_GOAL_HORIZON
+		)
+		
+		var route := AIStrategicRouteSystem.find_safety_destination(
+			actor,
+			routes,
+			battle_grid,
+			units,
+			threat_team
+		)
+		
+		if route == null:
+			plan.goal_status = "NO_SAFE_GOAL"
+			return
+			
+		if route.destination == actor.cell:
+			plan.goal_status = "ALREADY_SAFE"
+			return
+			
+		goal_turns = AIStrategicRouteSystem.calculate_goal_turns(
+			actor,
+			route.destination,
+			battle_grid,
+			units,
+			SAFETY_GOAL_HORIZON
+		)
+		
+		if goal_turns.get(actor.cell, -1) <= 0:
+			plan.goal_status = "UNREACHABLE"
+			return
+			
+		plan.safety_goal = route.destination
+		plan.has_safety_goal = true
+		
+	# 3. Avaliação do progresso estratégico.
+	plan.goal_turns_before = goal_turns.get(
+		actor.cell,
+		-1
+	)
+	
+	plan.selected = choose_goal_step(
+		plan,
+		candidates,
+		goal_turns
+	)
+	
+	plan.goal_step_changed = plan.selected != current
+	plan.goal_turns_after = goal_turns.get(
+		plan.selected.get_destination(),
+		-1
+	)
+	
+	# 4. Situação do objetivo após a decisão planejada.
+	if plan.goal_turns_after < 0:
+		plan.has_safety_goal = false
+		plan.goal_status = "ROUTE_LOST_AFTER_STEP"
+	elif plan.goal_turns_after == 0:
+		plan.goal_status = "REACHED"
+	elif plan.goal_turns_after < plan.goal_turns_before:
+		plan.goal_status = "ADVANCING"
+	else:
+		plan.goal_status = "HOLDING_GOAL"
+
+class StrategicPlan:
+	var baseline: AIActionCandidate = null
+	var selected: AIActionCandidate = null
+	var intent: AIUnitMemory.StrategicIntent = AIUnitMemory.StrategicIntent.ENGAGE
+	var tolerance: float = 0.0
+	var continuing_safety: bool = false
+	var has_safety_goal: bool = false
+	var safety_goal: Vector2i = Vector2i(-1, -1)
+	var goal_reused: bool = false
+	var goal_status: String = "NOT_NEEDED"
+	var goal_turns_before: int = -1
+	var goal_turns_after: int = -1
+	var goal_step_changed: bool = false

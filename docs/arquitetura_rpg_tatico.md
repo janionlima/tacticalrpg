@@ -3,7 +3,7 @@
 > **Status:** documento de referência arquitetural\
 > **Engine:** Godot 4\
 > **Linguagem:** GDScript\
-> **Última consolidação:** 22/12/2026
+> **Última consolidação:** 01/01/2027
 >
 > Este documento reúne as decisões tomadas durante o planejamento e a
 > implementação inicial do projeto. Ele distingue o que já existe no
@@ -66,12 +66,12 @@ autorização explícita para o escopo correspondente.
 
 ### 3.1. Cena principal
 
-A cena raiz é `Main`, do tipo `Node2D`, com o script `main.gd`.
+A cena raiz é `Main`, do tipo `Node2D`, com o script `scripts/main.gd`.
 
 O painel `UnitInfoPanel` fica no `CanvasLayer`. Ele exibe turno, nome,
 equipe, classe, nível global, nível de classe, experiência, HP e MP, arma,
-alcances de ataque e movimento, poder de classe e atributos. Os botões de
-turno, ataque e ressurreição também ficam no painel.
+alcances de ataque e movimento, poder de classe e atributos. O painel de ações e os painéis de habilidade, item e orientação acompanham
+a unidade selecionada; Revive é habilidade/efeito, não botão independente.
 
 ### 3.2. Grade e coordenadas
 
@@ -85,13 +85,13 @@ const MAP_WIDTH = 10
 const MAP_HEIGHT = 6
 const TILE_WIDTH = 64
 const TILE_HEIGHT = 32
-const MAP_ORIGIN = Vector2(480, 75)
+const MAP_ORIGIN = Vector2(400, 75)
 ```
 
 As conversões entre coordenadas da grade e coordenadas de tela são
 realizadas por `grid_to_screen(cell)` e `screen_to_grid(mouse_pos)`.
 
-A distância entre células utiliza distância Manhattan:
+A distância nominal de ataque utiliza Manhattan; o custo de deslocamento agora é calculado por caminhos ponderados (§4.4):
 
 ``` gdscript
 func grid_distance(a: Vector2i, b: Vector2i) -> int:
@@ -111,7 +111,10 @@ por meio de funções como:
 O método `_draw()` apresenta o campo de batalha, alcance de
 movimentação, célula selecionada, célula sob o cursor e unidades.
 
-A atualização visual é solicitada por `queue_redraw()`.
+A atualização visual é solicitada por `queue_redraw()`. A elevação é representada
+por 12 pixels por nível. O protótipo usa sprites direcionais de 32 × 48 px
+(4 direções e quadro de unidade caída), além de indicador de direção
+opcional de depuração. A orientação lógica independe da arte provisória.
 
 ### 3.4. Classe `Unit`
 
@@ -184,45 +187,63 @@ Regras atuais:
 -   Uma unidade pode movimentar-se e depois atacar ou executar outra
     ação.
 -   Uma unidade pode executar uma ação sem se movimentar.
--   Depois de agir, não pode se movimentar naquele turno.
+-   Depois de agir, não pode se movimentar naquele turno; Aguardar encerra as ações. A escolha cancelada de orientação não constitui uma ação executada.
 -   Depois de agir, não pode executar outra ação principal naquele
     turno.
 -   O contra-ataque é uma reação e preserva a ação normal do defensor.
 
-### 4.4. Movimentação
+### 4.4. Movimentação (módulo 18)
 
-O alcance de movimentação vem da classe, com padrão de 3 células para
-unidades sem classe. A distância é Manhattan.
+O alcance da classe (3 por padrão para unidades sem classe) representa
+um **orçamento de custo**, não apenas uma distância Manhattan. A escolha
+do jogador continua sendo de um destino; o movimento é calculado por
+Dijkstra limitado ao orçamento, com custos e predecessores em
+`MovementSearchResult`. A rota é reconstruída e exibida na interface/log;
+a animação final de caminhar pela rota continua uma meta visual.
 
-A movimentação é bloqueada quando:
+O mapa utiliza `BattleGrid` e `BattleCell`: cada célula tem um TerrainType
+compartilhado, mas elevação própria. `TerrainDatabase` carrega as definições
+de `res://data/terrains/`. O custo da célula de destino e a diferença de
+elevação determinam o custo de cada passo ortogonal.
 
--   A unidade já se movimentou.
--   A unidade já executou sua ação.
--   A célula de destino está ocupada por uma unidade ativa.
--   A célula está fora do alcance permitido.
+| Terreno | Custo de entrada |
+| --- | ---: |
+| Planície / estrada | 1 |
+| Floresta / terreno rochoso / água rasa | 2 |
+| Parede / água profunda | Intransitável |
 
-Unidades incapacitadas ou mortas não bloqueiam células no protótipo
-atual.
+Subir um nível acrescenta 1 ao custo; descer um nível não tem sobretaxa;
+diferença superior a um nível em qualquer direção é inválida. Movimento
+diagonal, sem deslocamento ou com salto de várias células não é um passo.
+Passagem e destino são distintos: unidades ativas aliadas podem ser
+atravessadas, mas não ocupadas; inimigos e neutros ativos bloqueiam a
+passagem. Incapacitados e mortos não bloqueiam passagem ou parada. Um
+destino legal não implica que qualquer rota até ele seja legal. Origem
+tem custo zero e não conta como destino; orçamento zero não oferece
+destinos. Restrições de status, ação já executada e movimento já consumido
+impedem mover.
+
+A busca de menor custo e o validador de passo são comuns a jogador e IA;
+não é permitido atravessar paredes por estar dentro da distância nominal.
+O destaque mostra destinos válidos e o caminho/custo é recuperável.
+Validados: 7 terrenos, células independentes compartilhando definições,
+custos/passageiros, desvio, ocupação de unidades caídas e mortas, orçamento
+zero, reconstrução e batalha completa até vitória (§18.3–18.10).
+O autor confirmou commit e push do módulo em 28/12/2026.
+
+Movimentos especiais de classes (voo, montaria, travessia de obstáculos),
+deslocamento forçado e efeitos adicionais de terreno continuam em design.
 
 ### 4.5. Modos de ação
 
-O projeto utiliza:
-
-``` gdscript
-enum ActionMode {
-    NONE,
-    ATTACK,
-    REVIVE
-}
-```
-
-O modo de ação controla como os cliques no tabuleiro são interpretados.
-
-Os botões de ataque e ressurreição validam a seleção, a equipe, o estado
-da unidade e o encerramento da batalha antes de ativar o respectivo
-modo.
+`ActionMode`: NONE, MOVE, ATTACK, SKILL, ITEM, FACING. Revive é um
+efeito de habilidade ou consumível, não um modo independente. O
+controlador valida seleção, equipe, estado da unidade, custos e fim da
+batalha antes de executar. A interface de orientação serve a Aguardar,
+habilidades autocentradas e itens em si mesmo; consulte §8.8.
 
 ------------------------------------------------------------------------
+
 
 ## 5. Estados das unidades e fim da batalha
 
@@ -247,14 +268,24 @@ O protótipo possui uma constante de limite de incapacitação:
 const INCAPACITATION_LIMIT = 3
 ```
 
-A contagem é reduzida no turno da própria equipe da unidade
-incapacitada. Quando chega a zero, a unidade passa a ser considerada
-morta.
+A contagem é reduzida no início do turno da própria equipe da unidade
+incapacitada. Quando chega a zero, a unidade morre definitivamente e tem
+seus status limpos. Uma célula com unidade incapacitada pode ser ocupada
+por outra unidade ativa; a ressurreição é impedida enquanto houver
+ocupante ativo, inclusive aliado. Item e ação são preservados nessa
+rejeição. O teste §18.8 confirmou a ressurreição após o ocupante sair
+normalmente; a pressão do bloqueio sobre grupos sem deslocamento forçado
+ou sobre o limite de três turnos ainda será avaliada.
 
 ### 5.3. Vitória e derrota
 
 A verificação de vitória considera a quantidade de inimigos ativos. A
-verificação de derrota considera a quantidade de aliados ativos.
+a verificação de derrota considera a quantidade de aliados ativos.
+No início do turno, após processar status, o controlador verifica
+vitória/derrota antes de executar a IA. A regressão pós-correção confirmou
+um único tick periódico; a vitória pelo último inimigo incapacitado por
+Poison foi observada antes da correção da duplicidade, sem rerun isolado
+pós-fix desse caso.
 
 No modelo atual, uma unidade incapacitada deixa de ser considerada
 ativa. Como os inimigos ainda não possuem mecânica de ressurreição,
@@ -342,7 +373,10 @@ Regras de criação das fichas iniciais:
 ### 6.4. Atributos-base, progressão e equipamentos
 
 O atributo efetivo soma o valor-base individual, os bônus permanentes de
-progressão e os modificadores dos acessórios equipados.
+progressão, os modificadores dos acessórios equipados e os modificadores
+temporários de status (multiplicados pelo número de acumulações).
+O total efetivo tem piso zero. Para derivar HP/MP máximos, excluem-se os
+modificadores temporários (§7.6).
 
 Os 35 pontos se aplicam somente aos atributos-base iniciais. Os bônus de
 progressão não precisam respeitar esse orçamento, e os atributos
@@ -368,25 +402,25 @@ coeficientes poderão ser alterados após testes de balanceamento.
 ### 7.1. HP máximo
 
 ``` text
-HP máximo = HP-base + (VIT efetiva × 2)
+HP máximo = HP-base + (VIT sem modificadores de status × 2)
 ```
 
 Com HP-base igual a 10:
 
 ``` text
-HP máximo = 10 + (VIT efetiva × 2)
+HP máximo = 10 + (VIT sem modificadores de status × 2)
 ```
 
 ### 7.2. MP máximo
 
 ``` text
-MP máximo = MP-base + (MAG efetiva × 2)
+MP máximo = MP-base + (MAG sem modificadores de status × 2)
 ```
 
 Como MP-base começa em zero:
 
 ``` text
-MP máximo = MAG efetiva × 2
+MP máximo = MAG sem modificadores de status × 2
 ```
 
 ### 7.3. Precisão
@@ -425,7 +459,7 @@ Chance de acerto = Precisão do atacante - Evasão do defensor
 O resultado será limitado:
 
 ``` text
-Chance de acerto = clamp(Precisão - Evasão, 5, 95)
+Chance de acerto = clamp(Precisão - Evasão + modificadores, 5, 95)
 ```
 
 Portanto:
@@ -433,14 +467,16 @@ Portanto:
 -   Chance mínima de acerto: 5%.
 -   Chance máxima de acerto: 95%.
 
-Precisão e evasão serão utilizadas tanto para ataques físicos quanto
-mágicos na primeira versão. Regras especiais poderão ser introduzidas
-futuramente.
+Precisão e evasão são utilizadas tanto para ataques físicos quanto
+mágicos. Bônus de posição e elevação aplicam-se ao dano físico, não ao
+mágico; somam-se antes da limitação (ver §8.7–8.8).
 
 ### 7.6. Recursos atuais e máximos
 
 HP e MP atuais são recursos mutáveis. HP e MP máximos são derivados dos
-atributos efetivos.
+atributos com progressão e equipamento, sem status temporários. Buffs e
+debuffs de VIT/MAG não alteram HP/MP atuais ou máximos; validado com
+16/20 HP e 7/10 MP mesmo ao variar VIT e MAG (§16.8).
 
 Ao mudar equipamentos, HP e MP são sincronizados independentemente.
 Um recurso cheio acompanha o novo máximo. Um recurso parcialmente
@@ -499,8 +535,8 @@ e regras próprias.
 | Cajado de aprendiz de Elara | 4 | 100% MAG | Mágico | 1–2 |
 
 O cajado pertence à categoria `STAFF`, ocupa duas mãos e preserva os dois
-espaços de acessórios. O dano mágico foi validado no console. O teste em
-batalha com Elara, incluindo contra-ataque e conferência de MP, segue pendente.
+espaços de acessórios. O dano mágico foi validado no console. O teste de geometria do cajado em batalha foi realizado (§19.2C); não
+há log específico para todos os cenários de contra-ataque e MP.
 
 ### 8.3. Sequência de resolução do combate
 
@@ -529,7 +565,9 @@ automaticamente.
 O defensor precisará cumprir as seguintes condições:
 
 1.  Permanecer ativo após a tentativa de golpe inicial, inclusive se ela errar.
-2.  Estar ao alcance da arma do defensor, conforme a seção 8.6.
+2.  Respeitar geometria e alcance da arma do defensor (§8.6–8.7),
+    as restrições de ação e a posição: frontal/lateral são elegíveis,
+    retaguarda impede a reação (§8.8).
 3.  Ser aprovado em uma checagem aleatória de contra-ataque.
 
 **Chance provisória de contra-ataque: 50%.**
@@ -571,26 +609,160 @@ as unidades estiverem ativas. A regra vale para aliados e inimigos.
 - Há no máximo um golpe adicional na troca. Cada golpe tem sua própria
   checagem de acerto.
 
-A validação do follow-up do atacante e da consolidação de XP permanece
-pendente conforme a seção 10.2.
+A etapa 19.7 confirmou que um defensor mais veloz sobrevivente não
+contra-ataca nem desfere follow-up contra golpe pela retaguarda. A
+validação geral do follow-up do atacante e da consolidação de XP permanece
+pendente conforme §10.2; o caso de erro inicial pela retaguarda não teve
+log explícito.
 
-### 8.6. Alcance de ataque e IA
+### 8.6. Alcance de ataque e validação compartilhada
 
-A distância Manhattan deve estar entre `min_range` e `max_range`,
-inclusive. A seleção do alvo, a execução do ataque e a IA usam a mesma
-regra. O defensor usa o alcance da própria arma para reagir. A IA busca
-uma célula livre e alcançável que melhore a distância à faixa de ataque,
-inclusive afastando-se quando está perto demais.
+A distância Manhattan deve estar entre os limites inclusivos da arma;
+`CombatGeometry` valida alcance efetivo, elevação, linha de visão e
+trajetória. `GridGeometry` centraliza a aritmética da grade. O mesmo
+validador é utilizado para ações, destaque, reações e candidatos
+hipotéticos da IA. Uma posição fora da geometria permitida não consome
+ação, MP ou item e não dispara contra-ataque; errar após uma execução
+legal é distinto de tentar uma ação inválida.
 
-O modo de ataque destaca em vermelho todas as células da faixa a partir
-da posição atual, inclusive as ocupadas. Com arco longo, as adjacentes
-ficam fora do destaque. Cancelar o modo restaura o destaque de movimento.
-Uma unidade que já agiu fica impedida de ativar o modo.
+### 8.7. Linha de visão, trajetória e elevação (módulo 19)
 
-O combate à distância, o destaque visual e o movimento da IA foram
-validados em batalha. O Goblin recebeu um arco temporário para o teste.
+Movimentação, visibilidade e trajetória são propriedades independentes.
+`VisibilitySystem` considera a geometria e a altura das células, não
+apenas o tipo de terreno: água profunda pode impedir passagem sem
+bloquear visão; uma parede de altura zero não bloqueia visão no teste,
+uma parede elevada ou colina pode bloquear. A borda de uma célula
+bloqueadora pode interceptar o caminho direto; destino fora do mapa
+é inválido. Alturas de olho e projétil são parâmetros do protótipo.
+
+| Trajetória | Comportamento |
+| --- | --- |
+| DIRECT | Exige trajetória direta desobstruída. |
+| ARC | Modelo simplificado de arco, sem simulação balística completa. |
+| NONE | Não exige trajetória de projétil. |
+
+A exigência de linha de visão é configurável e independente da trajetória:
+quando exigida e bloqueada, todas as três falham. Alvo no alto pode estar
+visível sem admitir DIRECT, enquanto ARC pode alcançá-lo. O arco longo e
+o cajado foram exercitados com essa distinção, incluindo realce e rejeição
+coerentes e preservação de ação.
+
+- Arma com `AttackMode.MELEE`: limiar configurável de diferença de altura,
+  padrão 1; desarmado também usa padrão 1.
+- Arma física `RANGED`: +1 ao alcance máximo ao atacar de altura superior.
+  Limite mínimo não muda; magia não ganha esse alcance.
+- Ataque físico: +5 pontos percentuais de precisão ao atacar de cima,
+  −5 ao atacar de baixo, zero no mesmo nível. Não há bônus geral de dano.
+  Magia não recebe modificadores de altura.
+- Skill baseada na arma herda suas restrições de geometria; skill de alcance
+  fixo usa seus requisitos de visão/trajetória. Área valida o centro antes
+  de determinar os destinatários. Cada destinatário elegível da área não
+  precisa passar por novo teste de visão/altura (Flame Burst atingiu
+  destinatário não visível a partir do executor; fogo amigo continua
+  possível, inclusive o executor). Isso não legitima um centro inválido.
+- Consumíveis dirigidos a outra unidade exigem adjacência ortogonal
+  e diferença de altura de até um nível (§9A.3).
+
+Validados §19.2A/B/C e §19.3A/B/C, inclusive altura para combate físico e
+consumível e alvo de área. A integração da geometria não prova, por si só,
+todo cenário de reposicionamento da IA à distância atrás de bloqueadores.
+
+### 8.8. Orientação das unidades
+
+`FacingSystem` usa quatro direções lógicas: NORTH (0, −1), EAST (1, 0),
+SOUTH (0, 1), WEST (−1, 0); na projeção isométrica, respectivamente
+↗, ↘, ↙, ↖. A interface mostra a direção nos sprites e permite seleção
+com `FacingPanel`. A regra é simétrica entre jogador e inimigos.
+
+| Ação | Orientação |
+| --- | --- |
+| Mover | Direção dominante entre origem e destino, não só último passo. Empate usa último passo compatível. |
+| Ataque convencional, skill ou item dirigido a outro alvo | Volta para alvo/célula; não pode reorientar livremente depois. |
+| Aguardar | Escolha livre da direção e fim das ações. |
+| Skill autocentrada ou item em si | Escolha livre; só confirma execução/custo ao escolher. |
+| Contra-ataque | Orientação temporária para ofensor, restaurada após reação, inclusive erro. |
+
+A classificação de posição usa a direção do defensor e a posição do
+atacante: frontal 0, lateral +10, retaguarda +20 pontos percentuais de
+precisão física; diagonais exatas são laterais. Ataque na mesma célula
+não tem posição válida. Os modificadores de posição e altura somam-se
+antes do clamp 5–95; magia não recebe bônus direcional. Não se altera o
+dano normal por posição. Backstab com bônus de dano é possibilidade
+de especialização de Thief (documento de classes), não regra universal.
+Retaguarda bloqueia contra-ataque e, portanto, follow-up do defensor
+mesmo mais veloz; caso de erro inicial não testado explicitamente.
+
+A escolha/cancelamento de direção em Aguardar e War Cry foi testada;
+a correção de Potion autocentrada confirmou cura, consumo, XP e direção;
+cancelamento de item/autocentrada e conservação de movimento não foram
+demonstrados no último log desse fluxo. O autor rejeitou reorientação
+defensiva livre após ataque da IA (Modelo A, 01/01/2027). O mesmo custo
+posicional deve valer para ambos os lados.
+
+### 8.9. Inteligência artificial tática (Utility AI)
+
+O objetivo aprovado é que inimigos do Eye of the Abomination se tornem
+mais sofisticados ao longo da campanha, com comportamentos reconhecíveis,
+perfis distintos, avaliação/reavaliação de decisões e autopreservação
+sem estagnação. A IA anterior de aproximação por alcance permanece alternativa
+de comparação (`use_tactical_ai` no Main); Utility AI está em validação
+no protótipo.
+
+- `TacticalAI` gera WAIT, MOVE e BASIC_ATTACK para posições legais,
+  com caminhos, custo, alvo e orientação final; descarta candidatos
+  inválidos. O melhor candidato é escolhido por utilidade e revalidado
+  antes de execução. Previsão não consome recursos, não altera unidades
+  nem sorteia o resultado real.
+- `AIBehaviorProfile` configura pesos de dano esperado, incapacitação
+  do alvo, risco de contra-ataque, custo de movimento, aproximação,
+  exposição a dano e risco de incapacitação. Perfis Aggressive,
+  Balanced, Cautious, Defensive e Opportunist são dados experimentais;
+  não determinam uma ação obrigatória nem são classes.
+- `CombatForecastSystem` considera precisão, dano, reação e golpes
+  adicionais sem executar a troca. `AIApproachSystem` estima custo
+  estratégico até posições ofensivas legais (inclusive desvio de
+  obstáculos); progresso reduz distância em custo, retrocesso aumenta.
+  Aproximação/retirada é ponderada pela proporção de HP restante.
+- `AIThreatSystem` prevê ameaças de posições hipotéticas, dano esperado e
+  probabilidade de incapacitação no próximo turno, considerando geometria,
+  ocupação, estado e orientação. Exposição é penalizada conforme perfil
+  e fator de autopreservação (mais importante com HP baixo).
+  Distinguir o custo de ameaça do custo de movimentação imediato.
+- Aguardando após movimento ou sem agir, a IA pode escolher a orientação
+  defensiva por pressão direcional, preservando utilidade da melhor ação;
+  sem pressão mantém orientação, e ataque mantém direção do alvo.
+  A mesma regra permite escolha para futuras ações autocentradas, não
+  liberdade depois de ataque dirigido.
+- §19.8F4A compara movimentos com alternativa WAIT: classifica APPROACH,
+  REPOSITION ou RETREAT e registra redução de dano esperado e risco de
+  incapacitação. Isso **não altera a utilidade** nem seleciona nova ação;
+  teste isolado e simulação confirmaram a classificação. §19.8F4B propõe
+  aliviar penalidade de retirada em HP baixo se melhora defensiva e
+  perfil permitirem; parâmetros iniciais por perfil são propostas ainda
+  não validadas, não há fuga obrigatória ou bônus duplicado.
+
+Em 31/12 a batalha inicialmente estagnou por excesso de cautela; após
+ajustes de aproximação e exposição o autor aprovou o comportamento de
+Goblin C ferido que recuou e depois atacou quando acuado. É evidência de
+comportamento coerente, não prova de balanceamento ou regra fixa de alvo.
+Em 01/01, §19.8F4A teve 12 decisões (7 ataques, 4 aproximações, 1 espera).
+Perfis e pesos precisam de testes em outras batalhas.
+
+Desempenho: diagnóstico separado da avaliação demonstrou que o atraso
+não vinha apenas do log. O cache reaproveita buscas de movimento por
+tabuleiro/posição hipotética dentro da decisão sem eliminar a avaliação
+da orientação. Comparação isolada: 189 candidatos, 0 divergências e
+mesma decisão nos três perfis; 1.216 → 132 buscas, 1.948,549 → 540,569 ms
+na exposição. Nos três primeiros turnos comparáveis, 533 candidatos
+preservados, tempo total 4.064,230 → 1.253,248 ms (−69,16%). São
+medições do cenário/teste, não garantia de desempenho de qualquer mapa.
+O módulo 19 continua aberto: sobrevivência F4B, planejamento de horizonte
+maior/reavaliação, ações com habilidades e consumíveis, testes de
+escalabilidade e balanceamento. O commit/push anterior à F4A foi
+confirmado em 01/01 (orientação defensiva e item autocentrado).
 
 ------------------------------------------------------------------------
+
 
 ## 9. Itens, armas e equipamentos
 
@@ -612,7 +784,8 @@ orientam a configuração das categorias.
 Cada arma define categoria, poder, alcance mínimo e máximo, tipo de dano
 e coeficientes de escalonamento. Esses campos são configuráveis no
 Resource. O alcance é usado no ataque e na reação, e o poder entra
-separadamente no cálculo de dano.
+separadamente no cálculo de dano. Cada arma também define modo MELEE/RANGED,
+limite de elevação de corpo a corpo, trajetória e exigência de visão (§8.7).
 
 ```gdscript
 var hands_required: int = 1
@@ -681,29 +854,56 @@ quantidades por ID de item, rejeita entradas inválidas e remove a entrada
 quando o saldo chega a zero. A cena de batalha usa `party_inventory` no equipamento inicial. O
 estoque persistente de campanha e as recompensas seguem planejados.
 
-### 9A.2. Suprimentos de batalha
+### 9A.2. Suprimentos de batalha (módulo 17)
 
-Antes da batalha, o jogador transfere do inventário geral uma quantidade
-limitada de consumíveis para os **Suprimentos** (`Supplies`). Durante o
-combate, todas as unidades aliadas elegíveis acessam essa mesma reserva.
-Ao encerrar a batalha, os consumíveis restantes retornam ao inventário
-geral. O limite de capacidade será calibrado. O valor 8 usado na simulação
-era ilustrativo.
+Antes da batalha, o jogador transfere do inventário geral até o limite
+de capacidade de consumíveis para os Suprimentos. `Inventory` mantém
+quantidades por ID, capacidade total em unidades (não tipos), restrição
+de categoria e transferência validada. `party_inventory` é geral e
+`battle_supplies = Inventory.new(8, true)` é compartilhado pelos aliados;
+oito unidades é parâmetro de protótipo, não limite de balanceamento.
+Transferência excedente e arma são rejeitadas sem mudar os estoques;
+consumo reduz a quantidade, devolução dos remanescentes ao geral é
+prevista para o encerramento. Teste §17.3: transferir 5+3, consumir 1,
+devolver 7 → inventário final 9 poções, reserva vazia, espada preservada.
+A preparação e a devolução na interface/campanha ainda precisam integrar-se.
 
 ### 9A.3. Uso de consumíveis
 
-A unidade pode se movimentar antes de usar um consumível. Usá-lo com sucesso
-consome sua ação principal e uma unidade do estoque compartilhado.
-O consumível define alcance, alvos válidos, efeito e eventuais restrições
-por classe. O uso de item segue um fluxo próprio, sem contra-ataque nem
-follow-up por SPD.
+`Consumable` herda Item e declara alvos, alcance, possibilidade/exigência
+de incapacitado e lista ordenada de SkillEffect. ItemSystem valida
+usuário, ação, restrições de ITEM, estoque, categoria e destinatário,
+geometria e efeito útil antes de executar. Alvo próprio permitido pelo
+Resource; outro alvo requer adjacência ortogonal e diferença de altura
+até 1. Alvo incapacitado só é permitido quando configurado; ressurreição
+requer incapacitado e célula sem ocupante ativo.
+Item e habilidade compartilham `EffectSystem`/contexto de efeito,
+mas custos e validações pertencem aos sistemas respectivos. Item válido
+consome uma unidade dos Suprimentos e uma ação principal, não MP;
+não há contra-ataque nem follow-up. Uso sabidamente inútil (ex.: cura
+em HP cheio ou antídoto sem Poison), inválido ou sem estoque não consome
+item nem ação. O valor de XP útil é definido no [design de progressão](sistema_de_classes.md#71-recompensas-vigentes-do-protótipo).
+A ação autocentrada segue escolha de orientação (§8.8).
 
-Por exemplo, Aldric pode usar um cristal de ressurreição para recuperar
-Elara incapacitada se o cristal estiver nos Suprimentos e o alcance e os
-demais requisitos forem atendidos. Habilidades de cura da clériga continuam
-usando MP. A aplicação dos consumíveis ainda precisa ser implementada.
+| Consumível experimental | Efeito |
+| --- | --- |
+| Potion | Recupera até 10 HP, limitado ao máximo. |
+| Ether | Recupera até 5 MP, limitado ao máximo. |
+| Antidote | Remove Poison removível. |
+| Revival Crystal | Ressuscita aliado incapacitado em 25% de HP máximo (piso válido), se célula livre de ocupantes ativos. |
+
+Validados: carregamento de Potion e tipos, transferência, execução de
+quatro consumíveis em batalha, NO_EFFECT e restrições de uso, uso
+compartilhado e ressurreição com estoque e ação consumidos. §17.10 e
+§18.8 confirmaram rejeição por ocupação preservando item e ação, seguida
+de ressurreição após liberação; §19.3 confirmou limite de elevação.
+O uso normal via UI em batalha também foi confirmado §19.5. Não há
+evidência de rerun específico de Revive skill com ocupação nem de teste
+de bloqueador inimigo eliminado sem deslocá-lo. O módulo 17 foi
+encerrado com commit/push confirmado em 26/12/2026.
 
 ------------------------------------------------------------------------
+
 
 ## 10. Classes, progressão e habilidades
 
@@ -796,7 +996,8 @@ ação disponível, MP e requisitos próprios da habilidade. A definição
 pode exigir arma equipada, categorias específicas de arma ou escudo.
 O alcance usa distância Manhattan e limites inclusivos, fixos ou
 herdados da arma. A validação retorna um resultado que identifica
-o motivo de uma eventual recusa.
+o motivo de uma eventual recusa. Status pode impedir MAGIC, TECHNIQUE
+ou WEAPON_SKILL. A geometria de visão, trajetória e elevação usa §8.7.
 
 Para alvos unitários, `SELF` seleciona o executor, `ALLY` inclui o
 executor se o alcance permitir, `ENEMY` exclui neutros e `ANY_UNIT`
@@ -809,12 +1010,15 @@ unitário.
 ### 10.6. Efeitos compostos
 
 A arquitetura aprovada representa cada habilidade por uma lista
-ordenada de Resources `SkillEffect`. Cada efeito tem seu próprio
+ordenada de Resources `SkillEffect`, agora compartilhados com consumíveis
+por `EffectSystem`. `activation_type` (TECHNIQUE/MAGIC) é independente do
+tipo de dano e determina restrições por status. Cada efeito tem seu próprio
 destinatário, o alvo selecionado ou o executor. Pode rodar sempre ou
 depender do sucesso ou da falha do efeito imediatamente anterior.
 Mesmo um efeito incondicional verifica a elegibilidade do destinatário.
 
-As três habilidades já têm um `DamageEffect` configurado. Efeitos
+Habilidades ofensivas têm `DamageEffect`; o catálogo também inclui
+HealEffect, ReviveEffect, RestoreMPEffect, ApplyStatusEffect e RemoveStatusEffect. Efeitos
 baseados na arma herdam seu escalonamento e tipo de dano. Efeitos
 independentes definem poder base, tipo e escalonamento próprios.
 Cada efeito pode exigir uma rolagem de acerto e configurar um
@@ -842,10 +1046,12 @@ execução fica no contexto, fora dos Resources compartilhados.
 
 O encadeamento registra um `SkillEffectResult` para cada entrada,
 inclusive quando a condição resulta em `SKIPPED`. O resolvedor
-central encaminha os efeitos pelo tipo e devolve `FAILED` para
-efeitos ausentes ou não reconhecidos.
+central `EffectSystem` encaminha os efeitos pelo tipo e devolve `FAILED`
+para efeitos ausentes ou não reconhecidos. Os contextos de habilidade e
+item preservam resultados por efeito/destinatário, sem duplicar lógica.
 
-Em batalha, o mesmo fluxo processa dano, cura e ressurreição.
+Em batalha, o mesmo fluxo processa dano, cura, ressurreição, recuperação
+de MP e aplicação/remoção de status.
 A execução válida consome MP e ação uma única vez. A incapacitação é
 processada no momento do dano; a interface registra os resultados e
 a experiência da execução. As regressões de Double Strike e Life Drain
@@ -887,109 +1093,111 @@ combinações de cura e ressurreição em área na interface.
 
 ### 10.8. Sistema de efeitos de status (módulo 16)
 
-As [regras conceituais e o catálogo experimental](sistema_de_classes.md#66-efeitos-de-status-e-identidade-das-classes)
-definem a intenção de cada efeito. A arquitetura utiliza dados compartilhados
-e estado de execução independente, sem alterar permanentemente a ficha da
-unidade. As etapas 16.1–16.5 foram definidas e as implementações 16.2–16.5
-foram validadas no tutorial em 21–22/12/2026.
+O [catálogo conceitual](sistema_de_classes.md#66-efeitos-de-status-e-identidade-das-classes)
+define a intenção dos efeitos, parâmetros experimentais e restrições.
+O módulo 16 foi validado e o autor informou commit/push em 25/12/2026.
 
-| Componente | Contrato atual |
+| Componente | Contrato |
 | --- | --- |
-| `StatusEffect` (`Resource`) | ID, nome, descrição, natureza (positiva, negativa, neutra), modo de duração, duração padrão, política de reaplicação, limite de acumulações, `removable` e `persists_on_incapacitation`. Os Resources em `res://data/status_effects/` são definições compartilhadas. |
-| `StatusEffectInstance` (`RefCounted`) | Referência ao Resource, `remaining_turns`, `stack_count` inicial 1, ID da origem e referência fraca (`WeakRef`) à unidade de origem. `is_timed()` e `is_expired()` distinguem duração determinada de indeterminada: contador zero em INDEFINITE não significa expiração. |
-| `StatusDatabase` (Autoload) | Carrega recursivamente os Resources, indexa por ID, rejeita nulos, IDs vazios e duplicados; consulta ausente retorna nulo. Ordem de inicialização: ItemDatabase → StatusDatabase → SkillDatabase → ClassDatabase. |
-| `Unit` | Mantém `_active_statuses: Dictionary[String, StatusEffectInstance]`, uma instância por ID em cada unidade. Expõe `has_status()`, `get_status_instance()`, `get_active_statuses()`, `add_status_instance()`, `remove_status_instance()`, `get_status_count()` e `clear_statuses()`. A inserção recusa instâncias nulas, sem definição, sem ID, duplicadas ou expiradas. Remoção e limpeza são operações de armazenamento, não políticas de gameplay. |
+| StatusEffect (Resource) | Definição compartilhada: ID, nome, natureza, duração, reaplicação, limite de stacks, removível, persistência na incapacitação, modificadores de atributos, flags de restrição e gatilhos de remoção, ações no início de turno e na expiração. |
+| StatusEffectInstance (RefCounted) | Estado independente por unidade/ID: Resource, remaining_turns, stack_count (inicial 1), origem por ID e WeakRef, counts_down_this_turn. Duração INDEFINITE não expira por contador zero. |
+| StatusDatabase | Autoload carrega recursivamente `res://data/status_effects/`, rejeita nulo, ID vazio ou duplicado, consulta ausente retorna nulo. |
+| Unit | Mantém `_active_statuses` por ID, consulta, lista, adiciona (rejeita duplicata/expirado), remove ou limpa. Armazenamento não decide política de reaplicação. |
+| StatusSystem | Aplica, reaplica, remove, inicia e encerra o turno da unidade; retorna resultados para a interface. RefCounted com funções estáticas. |
+| StatusEffectAction | Resource de consequência HP_DAMAGE, HP_HEAL ou INCAPACITATE; quantidade por stack. StatusActionResult e StatusExpirationResult registram resultados. |
 
-**Validações concluídas:** três definições carregadas (Poison, Silence,
-Empower); duas instâncias compartilham a mesma definição, mas alterar o
-contador de uma não altera a outra; origem identificada; expiração de
-Poison e não expiração de Silence indeterminado; consulta do banco por ID,
-identidade do Resource e retorno nulo em consulta inexistente. A integração
-com Unit recusou Poison duplicado, manteve os contadores de Aldric e Elara
-em 1 e 3, respectivamente, removeu Poison apenas de Aldric e preservou o
-status de Elara após limpar a coleção de Aldric. O log de remoção repetiu
-o rótulo de Poison no lugar da consulta de Silence, divergência textual.
+Aplicação em alvo ativo: APPLIED quando novo; REFRESH renova duração,
+IGNORE não altera, STACK acumula até limite e tenta renovar mesmo no
+limite, EXTEND adiciona duração padrão. Os resultados distinguem
+REFRESHED, STACKED, EXTENDED, NO_CHANGE e INVALID. Status indeterminado
+não ganha contador por renovar/estender. A origem inicial permanece;
+status novo ou reaplicação que altera estado não perde duração no
+mesmo turno de aplicação.
 
-**Próxima etapa (16.6, proposta, ainda não validada):** `StatusSystem`
-centraliza as regras de aplicação e reaplicação, inicialmente como
-`RefCounted` com funções estáticas, sem Autoload. A aplicação proposta
-valida alvo ativo e definição, cria uma instância quando ausente e, quando
-existente, delega à política configurada: IGNORE, REFRESH, STACK ou EXTEND.
-Prevê resultados APPLIED, REFRESHED, STACKED, EXTENDED, NO_CHANGE e INVALID.
-O protótipo proposto preserva provisoriamente a origem da primeira aplicação.
-A regressão deve cobrir o limite de acumulações, renovação de duração no
-limite e o comportamento de duração indeterminada. O armazenamento de Unit
-não deve decidir essas políticas.
+O início do turno da equipe afetada marca os efeitos temporários
+e aplica as ações periódicas nas unidades ativas. O fim desconta um
+turno dos efeitos marcados; remove naturalmente os expirados antes
+de executar suas consequências. Remoção antecipada não dispara ação
+de expiração. Se uma unidade for incapacitada durante o processamento,
+não recebe novas consequências como se ainda estivesse ativa.
+Na incapacitação, a maioria dos efeitos é removida; efeitos com
+`persists_on_incapacitation` permanecem armazenados, suspensos,
+inclusive contador, até recuperação. A morte definitiva limpa todos.
 
-**Integrações planejadas (16.7–16.12):**
+Modificadores de atributos são aditivos por stack e removidos
+dinamicamente, sem mudar valores permanentes. HP/MP máximos ignoram
+modificadores de VIT/MAG de status (§7). Restrições são independentes:
+MOVEMENT, BASIC_ATTACK, TECHNIQUE, MAGIC, WEAPON_SKILL e ITEM.
+`Skill.activation_type` separa técnica de magia, independentemente
+do tipo de dano. Disarm restringe ataque básico e skill que exige arma;
+Fear limita a movimento sem fuga obrigatória; Sleep impede ações e
+desperta após dano físico efetivamente positivo, não ataque de zero
+dano, magia ou indireto. A regra de contra-ataque no golpe que acorda
+não foi validada explicitamente.
 
-- Processamento por turnos da equipe afetada; proposta: efeitos periódicos
-  no início, redução da duração no final e proteção contra perda imediata
-  de duração no mesmo turno de aplicação. A temporização exata requer teste.
-- Modificadores temporários de atributos somados aos bônus de progressão
-  e equipamento, sem alterar valores permanentes; comportamento de HP/MP
-  máximos e modificadores percentuais ainda em discussão.
-- Distinguir aplicação, processamento no início/fim do turno, expiração
-  natural e remoção antecipada; esta última não dispara o efeito de expiração.
-  Considerar remoção por dano, purificação, incapacitação e morte.
-- Restrições de ações, persistência configurável por status na incapacitação,
-  suspensão de efeitos em unidades incapacitadas e limpeza na morte, a
-  implementar e validar; não confundir incapacitação com morte definitiva.
-- `SkillSystem` deverá encaminhar aplicação/remoção ao `StatusSystem`
-  por efeitos compostos (ex.: dano seguido de tentativa de aplicar Poison).
-  Chance de aplicar status separada da precisão do ataque é uma proposta;
-  resistências, imunidades, interface, mensagens e XP de suporte por status
-  ainda não foram integrados.
+A habilidade aplica ou remove status por `ApplyStatusEffect` ou
+`RemoveStatusEffect`: chance de aplicação própria da definição do
+efeito, distinta da precisão do dano; remoção específica, por natureza
+ou ALL, obedecendo `removable`. `EffectSystem` centraliza execução
+com efeitos de dano/cura/revive/MP e status. `SkillSystem` e
+`ItemSystem` cuidam de validação, custo e resultado. Os valores de
+XP estão no documento de classes; efeitos periódicos não concedem
+XP adicional. Resistências/imunidades e distribuição de habilidades
+por classe continuam futuras.
 
-Nesta consolidação, possuir um status na coleção de Unit não significa
-produzir dano periódico, alterar atributos ou impedir ações. A lógica de
-combate depende das etapas seguintes.
+**Evidências do tutorial:**
+- §§16.2–16.5: definições, banco e instâncias independentes; alteração e
+  remoção em Aldric preservam contador e efeito de Elara.
+- §16.6: REFRESH restaurou 3, IGNORE NO_CHANGE, STACK limitado a 3,
+  EXTEND passou de 1 para 4; §16.7: contagem por equipe e expiração.
+- §16.8: Empower STR 5→7→9→11, remoção 5; VIT/MAG temporários não
+  modificaram 16/20 HP e 7/10 MP. Poison 20→17→14→11, HP 2→0
+  incapacitado com contador 3; Regeneration limita ao máximo; Delayed
+  Wound de teste causa 6 apenas ao expirar; Fatal Omen incapacita sem
+  matar definitivamente. Status persistente fica suspenso na incapacitação.
+- §16.10: Fireball sob Silence rejeitada sem MP/ação; voltou a funcionar
+  após remoção. Root/Disarm/Stun respeitados em combate e IA, ações
+  recuperadas após expiração; Sleep validado por tipo/dano positivo.
+- Aplicação/remoção e XP: Purify removeu Poison de aliado, preservou
+  Empower e creditou 20 XP; teste de recompensas benéficas/prejudiciais
+  diferenciou 20/15/0. A execução de status no início do turno havia
+  sido duplicada; correção removeu chamada redundante. Conferência por
+  hover confirmou HP 3 após 20 − 8 − 3 − 3 − 3; vitória por Poison no
+  último inimigo ocorreu antes do fix, não retestada isoladamente após.
 
 ------------------------------------------------------------------------
+
 
 ## 11. Arquitetura de scripts
 
-| Componente | Responsabilidade |
+Os scripts foram reorganizados em `res://scripts/`; o projeto conserva
+Resources de dados em `res://data/` e a cena principal usa
+`scripts/main.gd`. A separação é por responsabilidade, não por classe de
+personagem.
+
+| Diretório | Componentes e responsabilidade |
 | --- | --- |
-| `unit.gd` | Estado da unidade, equipamentos, classe, níveis, XP, bônus acumulados, IDs das habilidades dominadas e instâncias dos status ativos. |
-| `unitClass.gd` | Resource de classe com identificação, estágio, movimento, poder, permissões de equipamento e tabela de progressão. |
-| `classDatabase.gd` | Autoload que carrega os Resources de classe de `res://data/classes/` e os indexa por ID. |
-| `classLevelData.gd` | Benefícios de um nível, incluindo IDs de habilidades desbloqueadas e dominadas. |
-| `experienceSystem.gd` | Curva de XP e cálculo de recompensas por resultado de combate. |
-| `skill.gd` | Resource com categoria, custo, alcance, alvos, requisitos e efeitos. A definição pode ser compartilhada por várias classes. |
-| `skillDatabase.gd` | Autoload que carrega definições de `res://data/skills` e as indexa por ID. Inicializa após `StatusDatabase` e antes de `ClassDatabase`. |
-| `skillSystem.gd` | Validação de uso e alvos, cálculo e resolução de dano, e encadeamento dos efeitos. |
-| `skillEffect.gd` e `damageEffect.gd` | Resources que configuram destinatário, condição de execução e parâmetros de dano. |
-| `skillEffectResult.gd` | Resultado de um efeito, com estado, dano aplicado, recuperação de HP e indicação de incapacitação. |
-| `skillExecutionContext.gd` | Dados de uma execução e registro ordenado dos resultados dos efeitos. |
-| `statusEffect.gd` | Resource de definição compartilhada de status. |
-| `statusEffectInstance.gd` | Estado independente do efeito na unidade, duração, acumulações e origem. |
-| `statusDatabase.gd` | Autoload de carregamento e consulta das definições. |
-| `statusSystem.gd` (planejado) | Aplicação, políticas de reaplicação e futuro processamento e remoção dos status; ver §10.8. |
+| `autoload/` | ItemDatabase, StatusDatabase, SkillDatabase, ClassDatabase, TerrainDatabase; catálogos de Resource por ID e carregamento. |
+| `resources/` | Item, Weapon, Accessory, Consumable; UnitClass, ClassLevelData, Skill, SkillArea, SkillEffect e derivados; StatusEffect, StatusEffectAction, TerrainType, AIBehaviorProfile. Definições configuráveis e compartilháveis. |
+| `runtime/` | Unit (ficha, turno, classe, equipamentos, estado), Inventory (estoque), StatusEffectInstance (estado temporal), BattleCell/BattleGrid (mapa), MovementSearchResult (custos/caminhos), SkillTarget, AIActionCandidate, CombatForecast e AIExposureForecast (previsão). |
+| `execution/` | EffectExecutionContext, SkillExecutionContext, ItemExecutionContext; SkillEffectExecutionResult, SkillEffectResult, SkillExecutionResult, ItemExecutionResult; StatusActionResult, StatusExpirationResult. Resultados de execução independentes de Resources. |
+| `systems/` | ExperienceSystem; SkillSystem (uso e alvos de skill), ItemSystem (uso e estoque de item), EffectSystem (resolução), StatusSystem (estado temporal). GridGeometry, MovementSystem, VisibilitySystem, CombatGeometry, FacingSystem (regras espaciais). CombatForecastSystem, AIApproachSystem, AIThreatSystem, TacticalAI (previsão e decisão). |
+| `ui/` | BattleLogPanel, BattleNotificationPanel, BattleResultPanel, FacingPanel, ItemPanel, SkillPanel e MainMenu. |
+| `main.gd` | Orquestra a batalha, dados de cenário, apresentação, input, log, ciclo de turnos/ações, execução e transições, delegando cálculo e validação aos sistemas. |
 
-### Estrutura de itens
+Ordem de Autoloads: ItemDatabase → StatusDatabase → SkillDatabase →
+ClassDatabase → TerrainDatabase. Catálogos guardam definições; Inventory
+guarda quantidades; Unit guarda referências das definições equipadas,
+status individuais e estado mutável. Os resultados de execução e de
+previsão não modificam dados compartilhados.
 
-| Script | Responsabilidade |
-| --- | --- |
-| `item.gd` | Definição comum de itens. |
-| `weapon.gd` | Categoria, poder, alcance, tipo de dano, escalonamento, mãos e penalidade de espaços. |
-| `accessory.gd` | Categoria e modificadores de atributos, incluindo escudos. |
-| `Consumable.gd` | Definição planejada de alcance, alvos, efeito e condições de uso. |
-| `itemDatabase.gd` | Catálogo de definições de itens. |
-| `inventory.gd` | Controle do estoque e das quantidades disponíveis. |
-
-`Item` é um `Resource` com ID, nome e descrição. `Weapon` e
-`Accessory` herdam de `Item`. O autoload `ItemDatabase` carrega
-recursivamente as definições `.tres` de `res://data/items/` e registra
-cada uma sob um ID único. O catálogo guarda definições. Cada instância
-de `Inventory` guarda as quantidades disponíveis, e a unidade mantém
-referências às definições que estão equipadas.
-
-Os Suprimentos podem reutilizar `inventory.gd` em uma instância configurada
-para aceitar somente consumíveis até o limite de capacidade. A implementação
-poderá validar a lógica de estoque, equipamentos e uso antes das telas.
+Dados atuais no carregamento de teste: 11 itens, 10 status, 11 habilidades,
+3 classes, 7 terrenos; cinco Resources de perfis de IA. A existência de
+um Resource não torna uma habilidade, efeito ou classe uma atribuição
+definitiva de game design.
 
 ------------------------------------------------------------------------
+
 
 ## 12. Decisões adiadas
 
@@ -1001,7 +1209,9 @@ futuras:
 -   Peso das armas.
 -   Resistências e fraquezas elementais.
 -   Modificadores de terreno para precisão e evasão.
--   Efeitos de buffs e debuffs em combate, resistência e processamento por turnos (infraestrutura já validada; §10.8).
+-   Resistências/imunidades a status, novos gatilhos e balanceamento dos efeitos (§10.8).
+-   Classes com movimento especial, deslocamento forçado e dano especializado de retaguarda.
+-   IA usando habilidades/itens, planejamento de horizonte maior e escalabilidade; calibração de perfis (§8.9).
 -   Modificadores avançados de probabilidade e evasão.
 -   Regras avançadas de equipamentos.
 -   Balanceamento definitivo de dano, HP, MP e progressão.
@@ -1025,49 +1235,60 @@ Até lá, a chance de contra-ataque permanece fixa em 50%.
 
 ### 13.1. Etapas concluídas no protótipo
 
-- Equipamentos, atributos efetivos, alcance e dano físico e mágico.
-- Classes iniciais, restrições de equipamento, movimento e poder de classe.
-- Painel com dados de classe, atributos, níveis e XP.
-- Experiência em combate e ressurreição, subida automática de nível e crescimento determinístico.
-- Validação de múltiplos níveis acumulados e de HP zero durante o level up.
-- Catálogo de habilidades, desbloqueio, domínio e validação de uso e alvos.
-- Uso de habilidades unitárias e em área em batalha, com validação de alvo, aplicação dos efeitos, consumo de recursos e XP.
-- Regressões de encadeamento de dano e cura, escopos de efeito e XP de suporte no tutorial. Módulo 15 consolidado; commit e atualização do remoto confirmados pelo autor em 21/12/2026.
-- Módulo 16: definições, instâncias independentes, banco de status e armazenamento por unidade (etapas 16.2–16.5 validadas).
-- Menu inicial e ciclo vitória → jogar novamente ou voltar ao menu → iniciar outra batalha; derrota e rolagem de listas extensas não foram cobertas por essa validação.
+- Núcleo de combate: equipamentos, atributos, classe, nível/XP, dano físico
+  e mágico, habilidades unitárias/em área, efeitos compostos, ressalvados
+  os testes pendentes de follow-up e variações de execução.
+- Módulo 15: habilidades em área e XP de suporte; commit/push em 21/12.
+- Módulo 16: status, duração, reaplicação, efeitos periódicos/expiração,
+  atributos, restrições, aplicação/remoção por habilidades e UI; commit/push 25/12.
+- Módulo 17: consumíveis e Suprimentos, execução compartilhada por
+  EffectSystem e ressurreição com célula livre; commit/push 26/12.
+- Módulo 18: terreno, elevação, Dijkstra, caminhos, integração de
+  movimentação de ambos os lados e regressão; commit/push confirmado 28/12.
+- Módulo 19 (parcial): §§19.2–19.7 geometria, alcance, altura, orientação,
+  sprites provisórios, precisão física e restrições de retaguarda;
+  push confirmado 31/12. §19.8 até F3B: Utility AI, perfis, abordagem,
+  exposição, cache e orientação defensiva com simetria de item próprio;
+  último push confirmado 01/01. §19.8F4A (classificação comparativa
+  de reposicionamento) validada no tutorial após esse push; F4B em desenvolvimento.
+- Menu inicial e ciclo vitória → jogar novamente / voltar ao menu →
+  nova batalha; derrota e rolagem de listas extensas não foram cobertas
+  pela validação original.
 
 ### 13.2. Próximas etapas
 
-1. Confirmar no log o XP da tentativa de Double Strike que erra o primeiro golpe, se a linha apenas não entrou no recorte. Não há bug de XP confirmado nesse cenário.
-2. Prosseguir com o módulo 16 a partir da etapa 16.6: StatusSystem e políticas de reaplicação; depois duração, processamento por turnos, modificadores, restrições, aplicação/remoção por habilidades e interface (§10.8).
-3. Concluir os testes pendentes de ataques adicionais por SPD, reações e custos de MP.
-4. Implementar o fluxo de promoção fora da batalha e a revalidação dos equipamentos.
-5. Integrar inventário à campanha e implementar consumíveis, Suprimentos e interfaces correspondentes.
+1. Concluir módulo 19: §19.8F4B sobrevivência estratégica (parâmetros
+   propostos, não validados), F5 planejamento/reavaliação; habilidades
+   ofensivas/de suporte e consumíveis na IA, cenário de escalabilidade,
+   consistência entre previsão e execução e regressões.
+2. Módulo 20: conteúdo experimental, diversificação de batalhas,
+   refatoração do núcleo conforme necessidade, testes de regressão e
+   balanceamento inicial. Concluir os casos pendentes de XP/follow-up,
+   reações, ressurreição de célula ocupada por skill e demais limites
+   de ação/geometria, sem reabrir validações já comprovadas.
+3. Gerenciamento do grupo: promoção voluntária, equipamento, seleção de
+   habilidades, preparação de Suprimentos e estoque persistente de campanha.
+4. Mapas/missões configuráveis, objetivos variados, recompensas, ciclo
+   entre batalhas, salvamento/carregamento e campanha experimental curta.
+5. Playtest integrado, ajuste de dificuldade/progressão, interface e
+   apresentação provisórias. O roteiro é referência de planejamento,
+   não compromisso de escopo fixo ou lançamento.
 
 ### 13.3. Marcos do protótipo V0.1
 
-O objetivo é testar se as decisões táticas e a progressão são divertidas
-em uma campanha curta, com interface funcional e recursos visuais
-provisórios. O ciclo jogável liga preparação do grupo, batalha,
-recompensas, progressão e seleção da próxima missão. A narrativa e o
-game design avançam em paralelo. A produção do jogo vem após a
-validação do protótipo.
-
-| Marco | Previsão de referência |
-| --- | --- |
-| Campo de batalha funcional | Dezembro de 2026 |
-| Desenvolvimento e gerenciamento de personagens | Janeiro de 2027 |
-| Campanha experimental | Janeiro de 2027 |
-| Protótipo integrado V0.1 | Fevereiro de 2027, com referência em 15/02/2027 |
-
-Após as validações das habilidades unitárias e em área, o roteiro prevê
-condições especiais, movimentação por caminhos com obstáculos e terreno,
-refinamento do combate e da IA, promoções e gerenciamento do grupo.
-Mapas configuráveis, objetivos, salvamento e carregamento conectam as
-missões. A campanha experimental serve para testar, corrigir e balancear
-as mecânicas antes da produção, com datas ajustáveis ao andamento.
+Alfa significa uma campanha curta jogável do início ao fim, com
+preparação, batalha, recompensas, progressão e próxima missão, arte
+provisória e interface funcional. A prioridade é provar que as decisões
+táticas e a progressão são interessantes, antes de produção de conteúdo
+e arte finais. A narrativa avança em paralelo. No panorama de 01/01/2027,
+campo de batalha e núcleo de combate, status, consumíveis e geometria
+estão funcionais; Utility AI ainda em desenvolvimento, gerenciamento,
+missões e persistência em planejamento. 15/02/2027 foi a referência
+original para a versão integrada V0.1; os marcos de janeiro/fevereiro
+são ajustáveis conforme validações, não data de lançamento assumida.
 
 ------------------------------------------------------------------------
+
 
 ## 14. Parâmetros de referência atuais
 
@@ -1079,7 +1300,7 @@ Resumo dos parâmetros aprovados para a primeira versão:
   Altura do mapa                              6 células
   Largura do tile                                 64 px
   Altura do tile                                  32 px
-  Alcance de movimento sem classe             3 células
+  Orçamento de movimento sem classe             3 pontos
   HP-base                                            10
   MP-base                                             0
   Precisão-base                                     80%
@@ -1095,6 +1316,13 @@ Resumo dos parâmetros aprovados para a primeira versão:
   Orçamento inicial de atributos              35 pontos
   Faixa dos atributos-base iniciais               1--10
   Atributos iniciais                                  7
+  Capacidade de Suprimentos (teste)                   8
+  Limite de incapacitação                         3 turnos
+  Diferença máxima de elevação por passo               1
+  Custo adicional de subida                            1
+  Bônus físico à distância por altura (+alcance)       1
+  Precisão física por elevação                        ±5 p.p.
+  Precisão física lateral / retaguarda                +10 / +20 p.p.
 
 > Os parâmetros acima são referências da versão atual do projeto. Os
 > valores de combate são provisórios e deverão ser ajustados com testes
@@ -1104,25 +1332,20 @@ Resumo dos parâmetros aprovados para a primeira versão:
 
 ## 15. Estado do projeto no momento desta documentação
 
-O protótipo já possui:
+Eye of the Abomination permanece em `v0.1-alpha-dev`, não alfa publicada.
+O protótipo possui tabuleiro isométrico com elevação, terrenos e caminhos,
+turnos e ações, dano, reação, orientação, status, habilidades, itens,
+Suprimentos, progressão inicial, vitória/derrota e interface com sprites
+provisórios. A Utility AI já gera, prevê e avalia ações convencionais
+com perfis e exposição, mas ainda não concluiu o módulo 19. O catálogo
+de classes e habilidades definitivo, as promoções e a campanha continuam
+em desenvolvimento.
 
--   Tabuleiro isométrico em grade.
--   Conversão entre coordenadas de tela e grade.
--   Desenho de tiles e unidades.
--   Seleção de unidades e células.
--   Movimentação com alcance limitado.
--   Turnos alternados por equipe.
--   Ação de ataque.
--   IA inimiga básica para movimentação e ataque.
--   Incapacitação e contagem de recuperação/morte.
--   Ação de ressurreição em desenvolvimento no protótipo.
--   Verificação de vitória e derrota.
--   Interface básica de informações da unidade.
-
-O protótipo inclui classes iniciais, equipamento por categoria, níveis,
-experiência e progressão determinística de atributos. Habilidades unitárias e em área já foram exercitadas em batalha. A build
-continua identificada como `v0.1-alpha-dev`, não como alfa publicada. O
-módulo 15 está consolidado e o módulo 16 possui infraestrutura de status
-validada até o gerenciamento por Unit, mas ainda sem efeitos em combate.
-A promoção segue planejada. A seção 13 distingue as validações concluídas
-das próximas etapas.
+Referência da consolidação: conversa **Tutorial de RPG Tático XI - Sistema
+de combate**, 22/12/2026–01/01/2027 (até proposta §19.8F4B).
+A atualização registra somente decisões e testes desse projeto, excluindo
+as regras de Might & Mind. Foram conferidos os scripts do checkout local:
+HEAD `4a8771b` (orientação defensiva e item autocentrado) havia sido
+publicado, conforme relato do autor; alterações de IA posteriores já
+estavam em andamento. A documentação não implica que a versão de trabalho
+esteja toda commitada, nem que testes não registrados tenham sido feitos.

@@ -7,6 +7,13 @@ enum ActionType {
 	BASIC_ATTACK
 }
 
+enum RepositionIntent {
+	NONE,
+	APPROACH,
+	REPOSITION,
+	RETREAT
+}
+
 var actor_id: String
 var action_type: ActionType
 var origin: Vector2i
@@ -23,6 +30,13 @@ var exposure_penalty: float = 0.0
 
 var approach_progress: int = 0
 var approach_utility: float = 0.0
+
+var reposition_intent: RepositionIntent = RepositionIntent.NONE
+var repositioning_evaluated: bool = false
+var exposure_damage_reduction: float = 0.0
+var exposure_incapacitation_reduction: float = 0.0
+
+var survival_relief: float = 0.0
 
 func _init(
 	unit_id: String,

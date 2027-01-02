@@ -12,8 +12,6 @@
 script = ExtResource("1_ig7tw")
 main_menu_scene_path = "uid://cfuuuntrtq1mk"
 use_tactical_ai = true
-debug_ai_decisions = false
-debug_ai_performance = false
 
 [node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=1590773394]
 

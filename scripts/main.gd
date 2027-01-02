@@ -141,7 +141,9 @@ var battle_ended:bool = false
 var party_inventory: Inventory = Inventory.new()
 var battle_supplies: Inventory = Inventory.new(8, true)
 
-@export var show_facing_debug: bool = false
+#Variáveis de IA
+var ai_memories: Dictionary[String, AIUnitMemory] = {}
+var ai_enemy_turn_number: int = 0
 
 #UI do UnitInfoPanel
 @onready var unit_info_panel: PanelContainer = $CanvasLayer/UnitInfoPanel
@@ -195,7 +197,7 @@ var battle_supplies: Inventory = Inventory.new(8, true)
 #Variáveis exportadas
 @export_file("*.tscn") var main_menu_scene_path: String = ""
 @export var use_tactical_ai: bool = false
-
+@export var show_facing_debug: bool = false
 @export var debug_ai_decisions: bool = true
 @export var debug_ai_performance:bool = true
 @export var use_ai_threat_search_cache: bool = true
@@ -289,8 +291,8 @@ func _ready() -> void:
 	#StatusSystem.apply_status(units[4],root,units[2])
 	#StatusSystem.apply_status(units[5],stun,units[2])
 	
-	#Area para testes
-	test_defensive_facing()
+	#Area para testes	
+	
 	
 	#battle_grid.set_elevation(Vector2i(5,3), 2)
 	#battle_grid.set_elevation(Vector2i(4,3), 2)
@@ -2493,7 +2495,176 @@ func print_tactical_ai_decision(
 	))
 	print("Progresso estratégico: ", best.approach_progress)
 	print("Utilidade estratégica: %.2f" % best.approach_utility)
+	
+	if best.repositioning_evaluated:
+		print(
+			"Intenção do deslocamento: ",
+			AIActionCandidate.RepositionIntent.keys()[
+				best.reposition_intent
+			]
+		)
+		print("Redução de dano esperado: %.2f" % (
+			best.exposure_damage_reduction
+		))
+		print("Redução do risco de incapacitação: %.2f p.p." % (
+			best.exposure_incapacitation_reduction * 100.0
+		))	
+	
+	print("Ajuste de sobrevivência: %.2f" % (
+		best.survival_relief
+	))
+	
+	if best.reposition_intent != AIActionCandidate.RepositionIntent.RETREAT:
+		var retreat_candidates: Array[AIActionCandidate] = []
+		for candidate in candidates:
+			if candidate == null:
+				continue
+				
+			if candidate.score == -INF:
+				continue
+				
+			if candidate.reposition_intent != AIActionCandidate.RepositionIntent.RETREAT:
+				continue
+				
+			retreat_candidates.append(candidate)
+			
+		var best_retreat := TacticalAI.choose_best_candidate(
+			retreat_candidates
+		)
+		
+		if best_retreat != null:
+			print("--- Melhor retirada descartada ---")
+			print_ai_candidate(best_retreat)
+			print("Redução de dano esperado: %.2f" % (
+				best_retreat.exposure_damage_reduction
+			))
+			print("Redução de risco: %.2f p.p." % (
+				best_retreat.exposure_incapacitation_reduction * 100.0
+			))
+			print("Ajuste de sobrevivência: %.2f" % (
+				best_retreat.survival_relief
+			))
 	print("================================")
+
+func print_ai_memory(
+	enemy: Unit,
+	memory: AIUnitMemory
+) -> void:
+	print("--------------------------------")
+	print("[AI MEMORY] ", enemy.unit_name)
+	print("Turno registrado: ", memory.last_turn)
+	print("Decisões registradas: ", memory.decisions_recorded)
+	print(
+		"Última ação: ",
+		AIActionCandidate.ActionType.keys()[
+			memory.last_action
+		]
+	)
+	print(
+		"Última intenção: ",
+		AIActionCandidate.RepositionIntent.keys()[
+			memory.last_reposition_intent
+		]
+	)
+	print("Último alvo: ", memory.last_target_id)
+	print("Posição anterior: ", memory.last_origin)
+	print("Posição atual: ", memory.last_position)
+	print(
+		"HP antes/depois: ",
+		memory.last_hp_before,
+		" / ",
+		memory.last_hp_after
+	)
+	print(
+		"Alternativa à espera? ",
+		memory.last_had_non_wait_alternative
+	)
+	print("Esperas consecutivas: ", memory.consecutive_waits)
+	print(
+		"Esperas consecutivas com alternativas: ",
+		memory.consecutive_waits_with_alternatives
+	)
+	print(
+		"Intenção estratégica: ",
+		AIUnitMemory.StrategicIntent.keys()[
+			memory.strategic_intent
+		]
+	)
+	print(
+		"Intenção mantida desde o turno: ",
+		memory.strategic_intent_since_turn
+	)
+	print(
+		"Turnos consecutivos com a intenção: ",
+		memory.strategic_intent_turns
+	)
+	print("Possui objetivo de segurança? ", memory.has_safety_goal)
+
+	if memory.has_safety_goal:
+		print("Objetivo de segurança: ", memory.safety_goal)
+		print(
+			"Objetivo mantido desde o turno: ",
+			memory.safety_goal_since_turn
+		)
+	print("--------------------------------")
+
+func print_ai_strategic_plan(
+	enemy: Unit,
+	plan: TacticalAI.StrategicPlan
+) -> void:
+	if plan.baseline == null or plan.selected == null:
+		return
+		
+	print("--- Planejamento estratégico: ", enemy.unit_name, " ---")
+	print(
+		"Intenção planejada: ",
+		AIUnitMemory.StrategicIntent.keys()[plan.intent]
+	)
+	print(
+		"Continuidade de sobrevivência? ",
+		plan.continuing_safety
+	)
+	print(
+		"Margem estratégica: %.3f" % plan.tolerance
+	)
+	print(
+		"Decisão original: ",
+		AIActionCandidate.ActionType.keys()[
+			plan.baseline.action_type
+		]
+	)
+	print(
+		"Utilidade original: %.2f" % plan.baseline.score
+	)
+	print(
+		"Decisão planejada: ",
+		AIActionCandidate.ActionType.keys()[
+			plan.selected.action_type
+		]
+	)
+	print(
+		"Utilidade selecionada: %.2f" % plan.selected.score
+	)
+	print(
+		"Decisão alterada? ",
+		plan.baseline != plan.selected
+	)
+	print(
+		"Utilidade sacrificada: %.3f" % (
+			plan.baseline.score - plan.selected.score
+		)
+	)
+	print("Situação do objetivo: ", plan.goal_status)
+	print("Objetivo planejado? ", plan.has_safety_goal)
+	if plan.safety_goal != Vector2i(-1, -1):
+		print("Destino estratégico: ", plan.safety_goal)
+		print("Objetivo reaproveitado? ", plan.goal_reused)
+		print("Turnos restantes antes: ", plan.goal_turns_before)
+		print("Turnos restantes após: ", plan.goal_turns_after)
+		print(
+			"Decisão alterada pelo objetivo? ",
+			plan.goal_step_changed
+		)
 
 func update_unit_info(unit_index: int = -1):
 	var index_to_display = selected_unit_index if unit_index == -1 else unit_index
@@ -3113,10 +3284,40 @@ func execute_tactical_enemy_turn(
 			
 	diagnostic_ms += get_ai_elapsed_ms(phase_start)
 	
+	# Avaliação comparativa de reposicionamento.
+	TacticalAI.evaluate_repositioning_candidates(candidates)
+	TacticalAI.score_survival_candidates(
+		enemy,
+		candidates,
+		TacticalAI.resolve_profile(enemy)
+	)
+	
 	# 5. Seleção da melhor decisão.
 	phase_start = Time.get_ticks_usec()
 	
-	var best := TacticalAI.choose_best_candidate(candidates)
+	var memory: AIUnitMemory = ai_memories.get(enemy.id)
+	var strategic_plan = TacticalAI.plan_strategic_decision(
+		enemy,
+		candidates,
+		TacticalAI.resolve_profile(enemy),
+		memory,
+		ai_enemy_turn_number
+	)
+	var goal_start = Time.get_ticks_usec()
+	
+	TacticalAI.refine_safety_goal(
+		enemy,
+		strategic_plan,
+		candidates,
+		memory,
+		ai_enemy_turn_number,
+		battle_grid,
+		units,
+		Team.ALLIES
+	)
+	var goal_ms = get_ai_elapsed_ms(goal_start)
+	
+	var best = strategic_plan.selected
 
 	# Refinamento da orientação das ações passivas.
 	if best != null:
@@ -3147,11 +3348,17 @@ func execute_tactical_enemy_turn(
 	phase_start = Time.get_ticks_usec()
 	
 	if debug_ai_decisions:
-		print_tactical_ai_decision(
-			enemy,
-			best,
-			candidates
-		)
+		if debug_ai_decisions:
+			print_ai_strategic_plan(
+				enemy,
+				strategic_plan
+			)
+			print("Tempo de objetivo estratégico: %.3f ms" % goal_ms)
+			print_tactical_ai_decision(
+				enemy,
+				best,
+				candidates
+			)
 		
 	diagnostic_ms += get_ai_elapsed_ms(phase_start)
 	
@@ -3160,10 +3367,21 @@ func execute_tactical_enemy_turn(
 	# 6. Execução da decisão.
 	phase_start = Time.get_ticks_usec()
 	
+	var hp_before = enemy.hp
+	
 	var executed := execute_ai_candidate(
 		enemy_index,
 		best
 	)
+	
+	if executed:
+		record_ai_decision(
+			enemy,
+			best,
+			candidates,
+			hp_before,
+			strategic_plan
+		)
 	
 	var execution_ms := get_ai_elapsed_ms(phase_start)
 	
@@ -3198,6 +3416,8 @@ func execute_tactical_enemy_turn(
 func run_enemy_turn() ->void:
 	if battle_ended:
 		return
+	
+	ai_enemy_turn_number += 1
 	print("Iniciando turno dos inimigos")
 	
 	for i in range(units.size()):
@@ -3887,267 +4107,51 @@ func build_ai_cache_test_candidates(
 	)
 	return candidates
 
-func test_ai_threat_search_cache() -> void:
-	print("--- Validação do cache de movimentação ---")
-
-	for enemy in units:
-		if enemy.team != Team.ENEMIES:
+func record_ai_decision(
+	enemy: Unit,
+	candidate: AIActionCandidate,
+	candidates: Array[AIActionCandidate],
+	hp_before: int,
+	plan: TacticalAI.StrategicPlan
+) -> void:
+	if not ai_memories.has(enemy.id):
+		ai_memories[enemy.id] = AIUnitMemory.new(
+			enemy.id
+		)
+	var memory: AIUnitMemory = ai_memories[enemy.id]
+	var has_non_wait_alternative: bool = false
+	
+	for alternative in candidates:
+		if alternative == null:
 			continue
-
-		if not enemy.is_active() or enemy.has_acted:
+			
+		if alternative.actor_id != enemy.id:
 			continue
-
-		var profile := TacticalAI.resolve_profile(enemy)
-
-		var original := build_ai_cache_test_candidates(enemy)
-		var optimized := build_ai_cache_test_candidates(enemy)
-
-		# Avaliação sem a nova otimização.
-		var search_start := MovementSystem.debug_search_count
-		var time_start := Time.get_ticks_usec()
-
-		TacticalAI.score_exposure_candidates(
-			enemy,
-			original,
-			units,
-			battle_grid,
-			Team.ALLIES,
-			profile,
-			false
-		)
-
-		var original_ms := get_ai_elapsed_ms(time_start)
-		var original_searches := (
-			MovementSystem.debug_search_count - search_start
-		)
-
-		# Avaliação com a nova otimização.
-		search_start = MovementSystem.debug_search_count
-		time_start = Time.get_ticks_usec()
-
-		TacticalAI.score_exposure_candidates(
-			enemy,
-			optimized,
-			units,
-			battle_grid,
-			Team.ALLIES,
-			profile,
-			true
-		)
-
-		var optimized_ms := get_ai_elapsed_ms(time_start)
-		var optimized_searches := (
-			MovementSystem.debug_search_count - search_start
-		)
-
-		# Comparação de todos os candidatos.
-		var equivalent := original.size() == optimized.size()
-		var differences: int = 0
-
-		if equivalent:
-			for i in range(original.size()):
-				var a := original[i]
-				var b := optimized[i]
-
-				if (
-					a.action_type != b.action_type
-					or a.target_id != b.target_id
-					or a.path != b.path
-					or a.final_facing != b.final_facing
-					or a.movement_cost != b.movement_cost
-					or a.score != b.score
-					or a.exposure_expected_damage != b.exposure_expected_damage
-					or a.exposure_incapacitation_probability != b.exposure_incapacitation_probability
-					or a.exposure_penalty != b.exposure_penalty
-				):
-					differences += 1
-
-			equivalent = differences == 0
-
-		var best_original := TacticalAI.choose_best_candidate(
-			original
-		)
-
-		var best_optimized := TacticalAI.choose_best_candidate(
-			optimized
-		)
-
-		var same_decision := (
-			original.find(best_original)
-			== optimized.find(best_optimized)
-		)
-
-		print("================================")
-		print("Unidade: ", enemy.unit_name)
-		print("Candidatos originais: ", original.size())
-		print("Candidatos otimizados: ", optimized.size())
-		print("Resultados equivalentes? ", equivalent)
-		print("Diferenças encontradas: ", differences)
-		print("Mesma decisão? ", same_decision)
-		print("Buscas sem cache novo: ", original_searches)
-		print("Buscas com cache novo: ", optimized_searches)
-		print("Tempo original: %.3f ms" % original_ms)
-		print("Tempo otimizado: %.3f ms" % optimized_ms)
-
-		if original_searches > 0:
-			var search_reduction := (
-				1.0 - float(optimized_searches)
-				/ float(original_searches)
-			) * 100.0
-
-			print("Redução de buscas: %.2f%%" % search_reduction)
-
-		if original_ms > 0.0:
-			var time_reduction := (
-				1.0 - optimized_ms / original_ms
-			) * 100.0
-
-			print("Redução de tempo: %.2f%%" % time_reduction)
-
-		print("================================")
-
-func test_defensive_facing() -> void:
-	print("--- Orientação defensiva ---")
-
-	var origin := Vector2i(2, 2)
-	var candidates: Array[AIActionCandidate] = []
-
-	for direction in [
-		FacingSystem.Direction.NORTH,
-		FacingSystem.Direction.EAST,
-		FacingSystem.Direction.SOUTH,
-		FacingSystem.Direction.WEST
-	]:
-		var candidate := AIActionCandidate.new(
-			"defender",
-			AIActionCandidate.ActionType.WAIT,
-			origin,
-			[origin],
-			0,
-			direction
-		)
-
-		candidate.score = 0.0
-		candidates.append(candidate)
-
-	var selected := candidates[2]
-
-	var pressures: Dictionary[Vector2i, float] = {
-		Vector2i(2, 0): 5.0
-	}
-
-	print("--- Ameaça ao norte ---")
-
-	for candidate in candidates:
-		var facing_score := (
-			TacticalAI.calculate_defensive_facing_score(
-				origin,
-				candidate.final_facing,
-				pressures
-			)
-		)
-
-		print(
-			FacingSystem.Direction.keys()[candidate.final_facing],
-			": %.2f" % facing_score
-		)
-
-	var best := TacticalAI.choose_defensive_facing(
-		selected,
-		candidates,
-		pressures
+			
+		if not is_finite(alternative.score):
+			continue
+			
+		if alternative.action_type != AIActionCandidate.ActionType.WAIT:
+			has_non_wait_alternative = true
+			break
+			
+	var recorded := memory.record_executed_decision(
+		ai_enemy_turn_number,
+		candidate,
+		enemy.cell,
+		hp_before,
+		enemy.hp,
+		has_non_wait_alternative
 	)
-
-	print(
-		"Orientação escolhida: ",
-		FacingSystem.Direction.keys()[best.final_facing]
+	
+	if not recorded:
+		return
+	
+	memory.update_strategic_intent(plan.intent)
+	memory.update_safety_goal(
+		plan.has_safety_goal,
+		plan.safety_goal
 	)
-
-	print("--- Ameaças em direções opostas ---")
-
-	pressures = {
-		Vector2i(0, 2): 2.0,
-		Vector2i(4, 2): 5.0
-	}
-
-	best = TacticalAI.choose_defensive_facing(
-		selected,
-		candidates,
-		pressures
-	)
-
-	print(
-		"Orientação escolhida: ",
-		FacingSystem.Direction.keys()[best.final_facing]
-	)
-
-	print("--- Prioridade da utilidade ---")
-
-	pressures = {
-		Vector2i(2, 0): 5.0
-	}
-
-	# Norte passa a ter uma utilidade inferior.
-	candidates[0].score = -1.0
-
-	best = TacticalAI.choose_defensive_facing(
-		selected,
-		candidates,
-		pressures
-	)
-
-	print(
-		"Orientação escolhida: ",
-		FacingSystem.Direction.keys()[best.final_facing]
-	)
-
-	print("Utilidade preservada? ", best.score == selected.score)
-
-	candidates[0].score = 0.0
-
-	print("--- Ausência de pressão direcional ---")
-
-	pressures.clear()
-
-	best = TacticalAI.choose_defensive_facing(
-		selected,
-		candidates,
-		pressures
-	)
-
-	print(
-		"Orientação preservada: ",
-		FacingSystem.Direction.keys()[best.final_facing]
-	)
-
-	print("--- Preservação de ações ofensivas ---")
-
-	var attack_candidate := AIActionCandidate.new(
-		"defender",
-		AIActionCandidate.ActionType.BASIC_ATTACK,
-		origin,
-		[origin],
-		0,
-		FacingSystem.Direction.WEST,
-		"target"
-	)
-
-	pressures = {
-		Vector2i(2, 0): 5.0
-	}
-
-	best = TacticalAI.choose_defensive_facing(
-		attack_candidate,
-		candidates,
-		pressures
-	)
-
-	print("Ataque preservado? ", best == attack_candidate)
-
-	print("--- Preservação do candidato original ---")
-	print(
-		"Orientação original: ",
-		FacingSystem.Direction.keys()[selected.final_facing]
-	)
-	print("Utilidade original: ", selected.score)
-	print("Destino original: ", selected.get_destination())
+	
+	if debug_ai_decisions:
+		print_ai_memory(enemy, memory)

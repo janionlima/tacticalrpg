@@ -24,3 +24,11 @@ var movement_cost_weight: float = 0.25
 @export var exposure_damage_weight: float = 0.40
 
 @export var exposure_incapacitation_weight: float = 4.0
+
+@export_category("Survival")
+
+@export_range(0.0, 1.0, 0.05)
+var retreat_hp_threshold: float = 0.50
+
+@export_range(0.0, 1.0, 0.05)
+var max_retreat_relief: float = 0.75

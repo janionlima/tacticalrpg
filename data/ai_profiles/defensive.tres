@@ -11,4 +11,6 @@ counterattack_risk_weight = 1.5
 movement_cost_weight = 0.75
 exposure_damage_weight = 0.8
 exposure_incapacitation_weight = 7.0
+retreat_hp_threshold = 0.6
+max_retreat_relief = 0.85
 metadata/_custom_type_script = "uid://bl14ec6hlabgk"
